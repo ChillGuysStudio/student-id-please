@@ -438,7 +438,6 @@ services:
       DATABASE_URL: postgresql+psycopg://session:${SESSION_DB_PASSWORD}@/session_db?host=session-db-1,session-db-2,session-db-3&port=5432,5432,5432
       BROKER_GRPC_URL: http://message-broker:50051
       BROKER_SERVICE_TOKEN: ${SESSION_SERVICE_TOKEN:?Set SESSION_SERVICE_TOKEN in .env}
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
     volumes:
       - ./.local/stack/gateway-public.pem:/keys/gateway-public.pem:ro,z
       - ./.local/stack/broker-public.pem:/keys/broker-public.pem:ro,z
@@ -451,8 +450,6 @@ services:
       session-db-3:
         condition: service_healthy
       player:
-        condition: service_healthy
-      redis:
         condition: service_healthy
     restart: unless-stopped
   moderation:
