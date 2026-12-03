@@ -162,7 +162,7 @@ Prometheus and Grafana show the metrics, and Loki with Promtail collect the logs
 | Service           | Durable storage                                                       | Redis use                               |
 | ----------------- | --------------------------------------------------------------------- | --------------------------------------- |
 | Player            | PostgreSQL                                                            | None                                    |
-| Session           | PostgreSQL for state, locks, history, and event records               | Cached live views                       |
+| Session           | PostgreSQL for state, locks, history, and event records               | None                                    |
 | Applicant         | MongoDB for presets and case claims                                   | None                                    |
 | Credential        | MongoDB for templates, documents, and validations                     | None                                    |
 | Server Rules      | PostgreSQL for drafts and immutable published versions                | None                                    |
@@ -172,7 +172,7 @@ Prometheus and Grafana show the metrics, and Loki with Promtail collect the logs
 
 A dedicated database belongs to each service. Sharing a database server in the development deployment does not allow services to use each other's collections or tables. Database foreign keys never cross service boundaries.
 
-MongoDB case operations use local transactions and require a replica set. PostgreSQL transactions protect domain changes and event records. Session uses PostgreSQL transaction advisory locks to serialize mutations for one shift. Redis caches rebuildable Session views and is not the source of shift state, scores, locks, or chat history.
+MongoDB case operations use local transactions and require a replica set. PostgreSQL transactions protect domain changes and event records. Session uses PostgreSQL transaction advisory locks to serialize mutations for one shift. Every service also caches common reads on the cache nodes, as the [cache contract](contracts/cache.md) defines. The cache holds only rebuildable copies, never shift state, scores, locks, or chat history.
 
 ## Communication
 
