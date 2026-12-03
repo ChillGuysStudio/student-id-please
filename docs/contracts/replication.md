@@ -11,7 +11,8 @@ Each private service database has three copies and fails over without an operato
 | The primary stops cleanly | Writes resume in about 2 seconds | Driver retries hide the election |
 | The primary is killed | Writes resume within 25 seconds | Writes resume within 15 seconds |
 | A standby or secondary is lost | No interruption | No interruption |
-| etcd is lost | No interruption while every node is up | Not used |
+| One etcd member is lost | No interruption, and a failover still works | Not used |
+| Two etcd members are lost | No interruption while every node is up, and no failover until a majority returns | Not used |
 | Every node restarts | Data is kept, and writes resume after one node leads | Data is kept, and writes resume after an election |
 
 An acknowledged write survives the loss of any one node. A client can see a connection error during a failover, and the service reports it as a failed dependency under its existing rules.
@@ -22,13 +23,13 @@ An acknowledged write survives the loss of any one node. A client can see a conn
 
 The image is `ghcr.io/zalando/spilo-17`. It includes Patroni and PostgreSQL 17 for AMD64 and ARM64. The containers run Patroni directly with the repository's configuration and do not start the image's connection pooler, scheduler, or extensions. Server Rules moves from PostgreSQL 18 to 17, so that one image serves every database.
 
-One etcd node holds the leader keys of all five databases, each under its own scope.
+Three etcd members hold the leader keys of all five databases, each under its own scope. A key changes only when a majority, two of the three members, agrees, so a failover still works with one member lost.
 
 | Setting | Value | Reason |
 | --- | --- | --- |
 | Nodes for each database | 3 | Two copies remain after one node is lost. |
 | `synchronous_mode` | `true` | A commit waits for one standby, so a promotion loses no acknowledged write. With no standby left, the primary continues alone. |
-| `failsafe_mode` | `true` | Without etcd, the primary continues while it reaches every other member. Without this setting, every database becomes read-only when etcd stops. |
+| `failsafe_mode` | `true` | Without an etcd majority, the primary continues while it reaches every other member. Without this setting, every database becomes read-only when etcd loses its majority. |
 | `ttl`, `loop_wait`, `retry_timeout` | 20, 3, 3 seconds | 20 seconds is the smallest `ttl` that Patroni accepts. It bounds the time to notice a killed primary. |
 | Base backup checkpoint | `fast` | A lazy checkpoint delays a new standby by more than a minute. |
 | `max_slot_wal_keep_size` | 512 MB | A standby that stays down cannot fill the primary's disk. |
@@ -99,13 +100,13 @@ Measured on 2026-11-25 on the demonstration laptop, with a client that inserted 
 | PostgreSQL, `docker kill` of the primary | 20.8 s | 0 of 353 |
 | PostgreSQL, `docker pause` of the primary, client timeout of 3 s | 22.8 s | 0 of 338 |
 | PostgreSQL, `docker kill` of the standby | None | 0 of 536 |
-| etcd killed, `failsafe_mode` off | 34.6 s, until etcd returned | 0 of 365 |
-| etcd killed, `failsafe_mode` on | None | 0 of 675 |
+| Single etcd killed, `failsafe_mode` off | 34.6 s, until etcd returned | 0 of 365 |
+| Single etcd killed, `failsafe_mode` on | None | 0 of 675 |
 | MongoDB, `docker stop` of the primary | None, slowest write 0.5 s | 0 of 395 |
 | MongoDB, `docker kill` of the primary | 10.4 s | 0 of 313 |
 
 With three PostgreSQL nodes, all nodes were stopped and then all were killed. The 1,000 rows were present both times, and the database was writable after 4 and 6 seconds.
 
-Idle PostgreSQL nodes used 64 MB for the primary and 50 MB for each standby, and etcd used 17 MB. Fifteen nodes need about 0.85 GB, compared with 0.2 GB for the five single databases. MongoDB members used 90 to 200 MB after load. The four additional members need about 0.5 GB. With the default heartbeat of 2 seconds, one of three killed primaries left majority writes slow for 3 seconds after the election. With `heartbeatIntervalMillis` at 500, none of eight did, so the replica sets use 500.
+Idle PostgreSQL nodes used 64 MB for the primary and 50 MB for each standby, and the single etcd node used 17 MB. Fifteen nodes need about 0.85 GB, compared with 0.2 GB for the five single databases. MongoDB members used 90 to 200 MB after load. The four additional members need about 0.5 GB. With the default heartbeat of 2 seconds, one of three killed primaries left majority writes slow for 3 seconds after the election. With `heartbeatIntervalMillis` at 500, none of eight did, so the replica sets use 500. Measured again on 2026-12-03 with three etcd members and a separate replica set for each MongoDB service: each etcd member used 19 to 50 MB, and the nine MongoDB members used 40 to 151 MB.
 
 The connection settings were tested with the published Player, Session, Moderation, and Discord DMs images, the JDBC driver of the Server Rules image, and the pgx version of the ETL.

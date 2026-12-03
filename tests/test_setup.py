@@ -201,6 +201,23 @@ class SetupTests(unittest.TestCase):
         for script in ("start.sh", "post_bootstrap.sh"):
             self.assertTrue((ROOT / "config/patroni" / script).stat().st_mode & 0o111, script)
 
+    def test_etcd_has_three_members_in_one_cluster(self):
+        compose = (ROOT / "compose.yaml").read_text()
+        cluster = "--initial-cluster=etcd-1=http://etcd-1:2380,etcd-2=http://etcd-2:2380,etcd-3=http://etcd-3:2380\n"
+        for n in (1, 2, 3):
+            block = compose.split(f"\n  etcd-{n}:\n", 1)[1].split(":/data\n", 1)[0]
+            self.assertIn("    <<: *etcd\n", block)
+            self.assertIn(f"--name=etcd-{n}\n", block)
+            self.assertIn(f"--advertise-client-urls=http://etcd-{n}:2379\n", block)
+            self.assertIn(cluster, block)
+            self.assertIn(f"etcd-data-{n}", block)
+            self.assertNotIn("ports:", block)
+        self.assertNotIn("\n  etcd:\n", compose)
+        patroni = compose.split("x-patroni: &patroni\n", 1)[1].split("\nx-player-db:", 1)[0]
+        self.assertIn("  PATRONI_ETCD3_HOSTS: etcd-1:2379,etcd-2:2379,etcd-3:2379\n", patroni)
+        for n in (1, 2, 3):
+            self.assertIn(f"    etcd-{n}:\n      condition: service_healthy\n", patroni)
+
     def test_java_services_and_mongodb_have_memory_limits(self):
         compose = (ROOT / "compose.yaml").read_text()
         self.assertIn("-Xmx128m", compose.split("x-java-memory: &java-memory\n", 1)[1].split("\n\n", 1)[0])
@@ -260,7 +277,7 @@ class SetupTests(unittest.TestCase):
         self.assertIn("  prometheus-data:\n", compose)
         self.assertNotIn("grafana-data", compose)
         self.assertEqual(compose.count('"prometheus":"${PROMETHEUS_CONTROL_TOKEN:?'), 1)
-        discovery = compose.split("\n  discovery:\n", 1)[1].split("\n  etcd:", 1)[0]
+        discovery = compose.split("\n  discovery:\n", 1)[1].split("\n  etcd-1:", 1)[0]
         self.assertIn('"prometheus":"${PROMETHEUS_CONTROL_TOKEN:?', discovery)
         registration = compose.split("\nservices:", 1)[0]
         self.assertNotIn("PROMETHEUS_CONTROL_TOKEN", registration)
