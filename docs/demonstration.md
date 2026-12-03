@@ -37,7 +37,7 @@ Run every command from the repository root. Compose names the project `student-i
 	python3 scripts/warehouse_roles.py
 	```
 
-	The script prints one `ok` line for each of the seven databases. Running it again is safe.
+	The script prints one `ok` line for each of the eight databases. Running it again is safe.
 
 To stop the stack and keep its data, run `docker compose down`. Never add `--volumes` to a stack you want to keep.
 
@@ -399,7 +399,7 @@ The ETL service copies analytics data from the eight domain services into `wareh
 
 	```sh
 	export WAREHOUSE_READER_PASSWORD="$(sed -n "s/^WAREHOUSE_READER_PASSWORD='\(.*\)'$/\1/p" .env)"
-	docker compose exec -e WAREHOUSE_READER_PASSWORD mongodb-1 sh -c 'mongosh --quiet -u warehouse_reader -p "$WAREHOUSE_READER_PASSWORD" --authenticationDatabase applicant applicant --eval "print(db.warehouse_applicant_cases.countDocuments()); db.applicant_cases.findOne()"'
+	docker compose exec -e WAREHOUSE_READER_PASSWORD applicant-mongodb-1 sh -c 'mongosh --quiet -u warehouse_reader -p "$WAREHOUSE_READER_PASSWORD" --authenticationDatabase applicant applicant --eval "print(db.warehouse_applicant_cases.countDocuments()); db.applicant_cases.findOne()"'
 	```
 
 These files implement the load:
@@ -409,7 +409,7 @@ These files implement the load:
 
 ## Fail over a database
 
-Player, Session, Moderation, Discord DMs, and Server Rules each have three PostgreSQL nodes under Patroni, with one shared etcd. Applicant and Credential share a MongoDB replica set with three members, and University Record has its own. The [replication contract](contracts/replication.md) defines the topology. Run one failure at a time, and start each stopped node before the next step.
+Player, Session, Moderation, Discord DMs, and Server Rules each have three PostgreSQL nodes under Patroni, with one shared etcd. Applicant, Credential, and University Record each have their own MongoDB replica set with three members. The [replication contract](contracts/replication.md) defines the topology. Run one failure at a time, and start each stopped node before the next step.
 
 1. Show the nodes of every PostgreSQL database. In each list, one node is the `Leader`, one is the `Sync Standby`, and one is a `Replica`, and both standbys show `streaming` with a lag of 0:
 
@@ -446,20 +446,20 @@ Player, Session, Moderation, Discord DMs, and Server Rules each have three Postg
 	docker compose start etcd
 	```
 
-6. List the members of both MongoDB replica sets. Each set has one `PRIMARY` and two `SECONDARY` members:
+6. List the members of the three MongoDB replica sets. Each set has one `PRIMARY` and two `SECONDARY` members:
 
 	```sh
-	for set in mongodb university-mongodb; do docker compose exec $set-2 sh -c 'mongosh --quiet -u "$MONGO_ADMIN_USERNAME" -p "$MONGO_ADMIN_PASSWORD" --authenticationDatabase admin --eval "rs.status().members.forEach(m => print(m.name, m.stateStr))"'; done
+	for set in applicant-mongodb credential-mongodb university-mongodb; do docker compose exec $set-2 sh -c 'mongosh --quiet -u "$MONGO_ADMIN_USERNAME" -p "$MONGO_ADMIN_PASSWORD" --authenticationDatabase admin --eval "rs.status().members.forEach(m => print(m.name, m.stateStr))"'; done
 	```
 
-7. Kill the member that the list shows as `PRIMARY`, for example `mongodb-1`. List the members again on one that still runs. The killed member is `(not reachable/healthy)`. Another member becomes `PRIMARY` within 15 seconds, or within about 30 seconds when the first election round fails, so list again until one is. Then start the killed member. It returns as `SECONDARY`:
+7. Kill the member that the list shows as `PRIMARY`, for example `applicant-mongodb-1`. List the members again on one that still runs. The killed member is `(not reachable/healthy)`. Another member becomes `PRIMARY` within 15 seconds, or within about 30 seconds when the first election round fails, so list again until one is. Then start the killed member. It returns as `SECONDARY`:
 
 	```sh
-	docker compose kill mongodb-1
-	docker compose start mongodb-1
+	docker compose kill applicant-mongodb-1
+	docker compose start applicant-mongodb-1
 	```
 
-To check every database, run the failover check. For each database it writes a marker, kills the primary, waits until another member accepts a second marker, starts the killed member, and reads both markers from it. It takes three to four minutes for all seven databases. Name databases to check only those: `player-db`, `session-db`, `moderation-db`, `dms-db`, `rules-db`, `mongodb`, and `university-mongodb`:
+To check every database, run the failover check. For each database it writes a marker, kills the primary, waits until another member accepts a second marker, starts the killed member, and reads both markers from it. It takes four to five minutes for all eight databases. Name databases to check only those: `player-db`, `session-db`, `moderation-db`, `dms-db`, `rules-db`, `applicant-mongodb`, `credential-mongodb`, and `university-mongodb`:
 
 ```sh
 python3 scripts/check_failover.py
@@ -470,7 +470,7 @@ Each database prints one line, such as `ok      player-db: killed player-db-2, p
 
 These files implement the failover:
 
-- CPR: [`compose.yaml`](../compose.yaml) declares `etcd`, the `x-patroni` nodes `<database>-1` to `<database>-3`, the `x-mongo` members, and the multi-host connection strings of each service and of the ETL. [`config/patroni/patroni.yml`](../config/patroni/patroni.yml) holds the Patroni settings, [`config/patroni/start.sh`](../config/patroni/start.sh) starts a node, and [`config/patroni/post_bootstrap.sh`](../config/patroni/post_bootstrap.sh) creates the service's role and database on the first leader. [`scripts/setup.py`](../scripts/setup.py) generates the shared MongoDB keyfiles, and [`scripts/check_failover.py`](../scripts/check_failover.py) is the check.
+- CPR: [`compose.yaml`](../compose.yaml) declares `etcd`, the `x-patroni` nodes `<database>-1` to `<database>-3`, the `x-mongo` members, and the multi-host connection strings of each service and of the ETL. [`config/patroni/patroni.yml`](../config/patroni/patroni.yml) holds the Patroni settings, [`config/patroni/start.sh`](../config/patroni/start.sh) starts a node, and [`config/patroni/post_bootstrap.sh`](../config/patroni/post_bootstrap.sh) creates the service's role and database on the first leader. [`scripts/setup.py`](../scripts/setup.py) generates a keyfile for each MongoDB replica set, [`config/mongo/app-user.js`](../config/mongo/app-user.js) creates the Applicant and Credential users on the first member, and [`scripts/check_failover.py`](../scripts/check_failover.py) is the check.
 - `ChillGuysStudio/message-broker-service`: `internal/runtime/nested.go` and `internal/runtime/discovery.go` count `STORAGE_UNAVAILABLE` as a storage outage, not as a replica failure.
 
 Each service answers `STORAGE_UNAVAILABLE` from these files:

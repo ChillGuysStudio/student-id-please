@@ -25,7 +25,7 @@ Integrated generation preserves identity reservations and verifies all case owne
 The shared deployment reads [`.env.example`](../../.env.example).
 
 - `MONGODB_URI` identifies the service database and replica set.
-- The CPR Compose file supplies the shared MongoDB address.
+- The CPR Compose file supplies the address of the Applicant MongoDB replica set and the service's own database user.
 - Peer URLs and caller credentials follow the private service configuration.
 
 ## Contracts and checks

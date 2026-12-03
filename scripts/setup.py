@@ -26,7 +26,9 @@ BROKER_GRPC_URL = "http://message-broker:50051"
 PASSWORDS = (
     "PLAYER_DB_PASSWORD", "SESSION_DB_PASSWORD", "MODERATION_DB_PASSWORD", "DMS_DB_PASSWORD",
     "BROKER_DB_PASSWORD", "REDIS_PASSWORD", "CHAT_TICKET_SECRET", "UNIVERSITY_MONGO_PASSWORD",
-    "RULES_DB_PASSWORD", "RULES_CURSOR_SECRET", "GRAFANA_ADMIN_PASSWORD", "CASES_MONGO_PASSWORD",
+    "RULES_DB_PASSWORD", "RULES_CURSOR_SECRET", "GRAFANA_ADMIN_PASSWORD",
+    "APPLICANT_MONGO_ADMIN_PASSWORD", "APPLICANT_MONGO_PASSWORD", "CREDENTIAL_MONGO_ADMIN_PASSWORD",
+    "CREDENTIAL_MONGO_PASSWORD",
     "WAREHOUSE_DB_PASSWORD", "WAREHOUSE_READER_PASSWORD", "PATRONI_SUPERUSER_PASSWORD",
     "PATRONI_STANDBY_PASSWORD", "PATRONI_REST_PASSWORD", "CACHE_PASSWORD",
 )
@@ -95,7 +97,7 @@ def prepare(root, gateway_port=8080, dms_port=8009):
                   HTTP_TASK_TIMEOUT_SECONDS="30", HTTP_MAX_CONCURRENT_TASKS="100", JAVA_TASK_TIMEOUT="30s")
     save(root / ".env", env_text(config))
     # The members of a MongoDB replica set share a key. The containers copy it with the owner that mongod requires.
-    for name in ("mongo-cases.key", "mongo-university.key"):
+    for name in ("mongo-applicant.key", "mongo-credential.key", "mongo-university.key"):
         save(directory / name, base64.b64encode(secrets.token_bytes(750)).decode() + "\n", 0o444)
     # Prometheus runs as an unprivileged user, so it reads the token file like the mounted public keys.
     save(directory / "prometheus-control-token", config["PROMETHEUS_CONTROL_TOKEN"], 0o444)
