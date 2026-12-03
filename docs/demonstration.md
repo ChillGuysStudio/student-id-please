@@ -113,7 +113,7 @@ The domain services are `player`, `session`, `applicant`, `credential`, `univers
 
 	Compose removes the extra containers. Each one deregisters on its way out.
 
-The same commands work for every domain service listed above. Gateway, the Message Broker, `broker-db`, Discovery, the Moderation outbox publisher, etcd, `redis`, `warehouse-db`, and the ETL run as one instance each. The database nodes and the cache nodes are declared services, such as `player-db-1` and `cache-1`, because each one needs its own volume or its own place on the cache ring. They do not scale with `--scale`.
+The same commands work for every domain service listed above. Gateway, the Message Broker, `broker-db`, Discovery, the Moderation outbox publisher, `redis`, `warehouse-db`, and the ETL run as one instance each. The database nodes, the etcd members, and the cache nodes are declared services, such as `player-db-1`, `etcd-1`, and `cache-1`, because each one needs its own volume or its own place on the cache ring. They do not scale with `--scale`.
 
 ## Watch Broker dispatch
 
@@ -409,7 +409,7 @@ These files implement the load:
 
 ## Fail over a database
 
-Player, Session, Moderation, Discord DMs, and Server Rules each have three PostgreSQL nodes under Patroni, with one shared etcd. Applicant, Credential, and University Record each have their own MongoDB replica set with three members. The [replication contract](contracts/replication.md) defines the topology. Run one failure at a time, and start each stopped node before the next step.
+Player, Session, Moderation, Discord DMs, and Server Rules each have three PostgreSQL nodes under Patroni, with one shared etcd cluster of three members. Applicant, Credential, and University Record each have their own MongoDB replica set with three members. The [replication contract](contracts/replication.md) defines the topology. Run one failure at a time, and start each stopped node before the next step.
 
 1. Show the nodes of every PostgreSQL database. In each list, one node is the `Leader`, one is the `Sync Standby`, and one is a `Replica`, and both standbys show `streaming` with a lag of 0:
 
@@ -439,11 +439,11 @@ Player, Session, Moderation, Discord DMs, and Server Rules each have three Postg
 	docker compose exec player-db-1 patronictl -c /config/patroni.yml list
 	```
 
-5. Stop etcd and register a player through Gateway with `POST /api/v1/players`. The registration returns `201`, because `failsafe_mode` keeps each leader writable while it reaches its other nodes. Then start etcd:
+5. Stop two of the three etcd members, so that etcd has no majority, and register a player through Gateway with `POST /api/v1/players`. The registration returns `201`, because `failsafe_mode` keeps each leader writable while it reaches its other nodes. Then start the members. With only one member stopped, etcd keeps its majority and a failover works as in step 3:
 
 	```sh
-	docker compose stop etcd
-	docker compose start etcd
+	docker compose stop etcd-1 etcd-2
+	docker compose start etcd-1 etcd-2
 	```
 
 6. List the members of the three MongoDB replica sets. Each set has one `PRIMARY` and two `SECONDARY` members:
@@ -470,7 +470,7 @@ Each database prints one line, such as `ok      player-db: killed player-db-2, p
 
 These files implement the failover:
 
-- CPR: [`compose.yaml`](../compose.yaml) declares `etcd`, the `x-patroni` nodes `<database>-1` to `<database>-3`, the `x-mongo` members, and the multi-host connection strings of each service and of the ETL. [`config/patroni/patroni.yml`](../config/patroni/patroni.yml) holds the Patroni settings, [`config/patroni/start.sh`](../config/patroni/start.sh) starts a node, and [`config/patroni/post_bootstrap.sh`](../config/patroni/post_bootstrap.sh) creates the service's role and database on the first leader. [`scripts/setup.py`](../scripts/setup.py) generates a keyfile for each MongoDB replica set, [`config/mongo/app-user.js`](../config/mongo/app-user.js) creates the Applicant and Credential users on the first member, and [`scripts/check_failover.py`](../scripts/check_failover.py) is the check.
+- CPR: [`compose.yaml`](../compose.yaml) declares the etcd members `etcd-1` to `etcd-3`, the `x-patroni` nodes `<database>-1` to `<database>-3`, the `x-mongo` members, and the multi-host connection strings of each service and of the ETL. [`config/patroni/patroni.yml`](../config/patroni/patroni.yml) holds the Patroni settings, [`config/patroni/start.sh`](../config/patroni/start.sh) starts a node, and [`config/patroni/post_bootstrap.sh`](../config/patroni/post_bootstrap.sh) creates the service's role and database on the first leader. [`scripts/setup.py`](../scripts/setup.py) generates a keyfile for each MongoDB replica set, [`config/mongo/app-user.js`](../config/mongo/app-user.js) creates the Applicant and Credential users on the first member, and [`scripts/check_failover.py`](../scripts/check_failover.py) is the check.
 - `ChillGuysStudio/message-broker-service`: `internal/runtime/nested.go` and `internal/runtime/discovery.go` count `STORAGE_UNAVAILABLE` as a storage outage, not as a replica failure.
 
 Each service answers `STORAGE_UNAVAILABLE` from these files:
