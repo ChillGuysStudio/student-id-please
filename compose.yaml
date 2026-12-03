@@ -25,6 +25,41 @@ x-etcd: &etcd
     retries: 20
   restart: unless-stopped
 
+# The chat Redis of Discord DMs: one primary, two replicas, and three Sentinels that promote a replica when the
+# primary is lost. docs/contracts/replication.md describes it. Sentinel keeps the address that it resolved for each
+# server, so the servers and Sentinels keep fixed addresses on their own network across restarts.
+x-chat-redis: &chat-redis
+  image: redis:7.4-alpine
+  entrypoint: [/config/server.sh]
+  environment:
+    REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    REDISCLI_AUTH: ${REDIS_PASSWORD}
+  volumes:
+    - ./config/redis:/config:ro,z
+  healthcheck:
+    test: [CMD-SHELL, 'redis-cli ping | grep -q PONG']
+    interval: 5s
+    timeout: 3s
+    retries: 20
+  restart: unless-stopped
+
+x-redis-sentinel: &redis-sentinel
+  image: redis:7.4-alpine
+  entrypoint: [/config/sentinel.sh]
+  environment:
+    REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    REDISCLI_AUTH: ${REDIS_PASSWORD}
+  healthcheck:
+    test: [CMD-SHELL, 'redis-cli -p 26379 ping | grep -q PONG']
+    interval: 5s
+    timeout: 3s
+    retries: 20
+  depends_on:
+    # Sentinel resolves redis-1 when it first starts. Later it follows the primary in its own file.
+    redis-1:
+      condition: service_started
+  restart: unless-stopped
+
 # One node of a replicated PostgreSQL database. docs/contracts/replication.md defines the settings.
 x-patroni: &patroni
   image: ghcr.io/zalando/spilo-17:4.0-p3
@@ -403,16 +438,51 @@ services:
       timeout: 3s
       retries: 20
     restart: unless-stopped
-  redis:
-    image: redis:7.4-alpine
-    command: [redis-server, --requirepass, '${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}']
-    environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
-    healthcheck:
-      test: [CMD-SHELL, 'redis-cli -a "$${REDIS_PASSWORD}" ping | grep -q PONG']
-      interval: 5s
-      timeout: 3s
-      retries: 20
+  redis-1:
+    <<: *chat-redis
+    hostname: redis-1
+    networks:
+      chat-redis:
+        ipv4_address: 10.231.42.2
+  redis-2:
+    <<: *chat-redis
+    hostname: redis-2
+    networks:
+      chat-redis:
+        ipv4_address: 10.231.42.3
+  redis-3:
+    <<: *chat-redis
+    hostname: redis-3
+    networks:
+      chat-redis:
+        ipv4_address: 10.231.42.4
+  redis-sentinel-1:
+    <<: *redis-sentinel
+    hostname: redis-sentinel-1
+    networks:
+      chat-redis:
+        ipv4_address: 10.231.42.5
+    volumes:
+      - ./config/redis:/config:ro,z
+      - redis-sentinel-data-1:/data
+  redis-sentinel-2:
+    <<: *redis-sentinel
+    hostname: redis-sentinel-2
+    networks:
+      chat-redis:
+        ipv4_address: 10.231.42.6
+    volumes:
+      - ./config/redis:/config:ro,z
+      - redis-sentinel-data-2:/data
+  redis-sentinel-3:
+    <<: *redis-sentinel
+    hostname: redis-sentinel-3
+    networks:
+      chat-redis:
+        ipv4_address: 10.231.42.7
+    volumes:
+      - ./config/redis:/config:ro,z
+      - redis-sentinel-data-3:/data
   applicant-mongodb-1:
     <<: *applicant-mongodb
     hostname: applicant-mongodb-1
@@ -610,13 +680,16 @@ services:
       CONTROL_PLANE_TOKEN: ${DISCORD_DMS_CONTROL_TOKEN:?Set DISCORD_DMS_CONTROL_TOKEN in .env}
       DISCOVERY_LEASE_SECONDS: '15'
       DATABASE_URL: postgresql+asyncpg://discord_dms:${DMS_DB_PASSWORD}@/discord_dms?host=dms-db-1:5432&host=dms-db-2:5432&host=dms-db-3:5432
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      REDIS_SENTINELS: redis-sentinel-1:26379,redis-sentinel-2:26379,redis-sentinel-3:26379
+      REDIS_MASTER_NAME: dms
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
       CHAT_TICKET_SECRET: ${CHAT_TICKET_SECRET:?Set CHAT_TICKET_SECRET in .env}
       BROKER_GRPC_URL: http://message-broker:50051
       BROKER_SERVICE_TOKEN: ${DISCORD_DMS_SERVICE_TOKEN:?Set DISCORD_DMS_SERVICE_TOKEN in .env}
     volumes:
       - ./.local/stack/gateway-public.pem:/keys/gateway-public.pem:ro,z
       - ./.local/stack/broker-public.pem:/keys/broker-public.pem:ro,z
+    networks: [default, chat-redis]
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=3)"]
       interval: 10s
@@ -630,7 +703,11 @@ services:
         condition: service_healthy
       dms-db-3:
         condition: service_healthy
-      redis:
+      redis-sentinel-1:
+        condition: service_healthy
+      redis-sentinel-2:
+        condition: service_healthy
+      redis-sentinel-3:
         condition: service_healthy
       message-broker:
         condition: service_healthy
@@ -923,7 +1000,7 @@ services:
     logging: *json-logging
     environment:
       WAREHOUSE_DATABASE_URL: postgres://warehouse:${WAREHOUSE_DB_PASSWORD}@warehouse-db:5432/warehouse?sslmode=disable
-      ETL_INTERVAL: ${ETL_INTERVAL:-5m}
+      ETL_INTERVAL: ${ETL_INTERVAL:-1m}
       ETL_PLAYER_DATABASE_URL: postgres://warehouse_reader:${WAREHOUSE_READER_PASSWORD:?Set WAREHOUSE_READER_PASSWORD in .env}@player-db-1:5432,player-db-2:5432,player-db-3:5432/player_db?sslmode=disable&target_session_attrs=prefer-standby
       ETL_SESSION_DATABASE_URL: postgres://warehouse_reader:${WAREHOUSE_READER_PASSWORD}@session-db-1:5432,session-db-2:5432,session-db-3:5432/session_db?sslmode=disable&target_session_attrs=prefer-standby
       ETL_MODERATION_DATABASE_URL: postgres://warehouse_reader:${WAREHOUSE_READER_PASSWORD}@moderation-db-1:5432,moderation-db-2:5432,moderation-db-3:5432/moderation?sslmode=disable&target_session_attrs=prefer-standby
@@ -971,3 +1048,13 @@ volumes:
   prometheus-data:
   loki-data:
   promtail-positions:
+  redis-sentinel-data-1:
+  redis-sentinel-data-2:
+  redis-sentinel-data-3:
+networks:
+  chat-redis:
+    ipam:
+      config:
+        - subnet: 10.231.42.0/27
+          # Other containers on this network, such as Discord DMs replicas, take addresses from 16 up.
+          ip_range: 10.231.42.16/28

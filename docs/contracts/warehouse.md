@@ -107,7 +107,7 @@ Each service is one source: `player`, `session`, `moderation`, `discord-dms`, `r
 | `partial` | The source loaded and at least one document was rejected. |
 | `failed` | The source did not load. `error_kind` is `unavailable`, `unauthorized`, `schema`, `timeout`, or `internal`. |
 
-An advisory lock in `warehouse-db` allows one run at a time. A second run exits with outcome `skipped` and writes nothing. `etl --once` exits with status 0 when every source is `ok` or `partial`, 3 when the run is skipped, and 1 otherwise. Without `--once`, the ETL runs every `ETL_INTERVAL`, five minutes by default, and a failed source does not stop it.
+An advisory lock in `warehouse-db` allows one run at a time. A second run exits with outcome `skipped` and writes nothing. `etl --once` exits with status 0 when every source is `ok` or `partial`, 3 when the run is skipped, and 1 otherwise. Without `--once`, the ETL runs every `ETL_INTERVAL`, which Compose sets to one minute, and a failed source does not stop it. A run that is still going when the next one is due makes that run skip.
 
 The ETL applies its warehouse migrations at startup. Each source has a timeout, `ETL_SOURCE_TIMEOUT`, 60 seconds by default.
 

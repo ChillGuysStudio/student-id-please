@@ -10,9 +10,9 @@ Source code is in the [private repository](https://github.com/Tirppy/student-id-
 
 ## Dependencies
 
-The service needs PostgreSQL, Player identity, Redis caching, and decision/result event delivery.
+The service needs PostgreSQL, Player identity, the cache nodes, and decision/result event delivery.
 
-PostgreSQL is the source of roles, state, and scores. Redis caches rebuildable views.
+PostgreSQL is the source of roles, state, and scores. The cache nodes hold copies of common reads.
 
 `EXTERNAL_SERVICES_MODE=mock` replaces evidence and policy dependencies with contract fixtures. Those fixtures do not generate applicant facts or choose admission outcomes.
 
@@ -29,7 +29,7 @@ The shared deployment reads [`.env.example`](../../.env.example).
 - `SESSION_DB_PASSWORD` supplies the database password.
 - `SESSION_SERVICE_TOKEN` identifies Session to its peers.
 - `MODERATION_SERVICE_TOKEN` and `DISCORD_DMS_SERVICE_TOKEN` configure accepted internal callers.
-- `REDIS_PASSWORD` configures shared infrastructure.
+- `CACHE_NODES` and `CACHE_PASSWORD` configure the cache.
 
 ## Contracts and checks
 
