@@ -16,7 +16,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 POSTGRES = {"player-db": "player_db", "session-db": "session_db", "moderation-db": "moderation",
             "dms-db": "discord_dms", "rules-db": "server_rules"}
-MONGO = ("mongodb", "university-mongodb")
+MONGO = ("applicant-mongodb", "credential-mongodb", "university-mongodb")
 # The contract allows 25 seconds for PostgreSQL and 15 seconds for MongoDB. Finding and killing the primary adds a little.
 LIMIT = {"postgres": 30, "mongo": 20}
 REJOIN = 90

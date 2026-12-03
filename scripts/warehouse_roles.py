@@ -48,10 +48,11 @@ def size(field):
 
 # Compose service: {database: {collection: projection}}. The projections keep _id unless they drop it.
 MONGO = {
-    "mongodb": {
+    "applicant-mongodb": {
         "applicant": {
             "applicant_cases": case({"$cond": [{"$ifNull": ["$claims", False]}, 1, 0]}),
-            "profile_presets": fields("role", "universityStatus", "major", "year", "courseCount", "enabled", "createdAt")},
+            "profile_presets": fields("role", "universityStatus", "major", "year", "courseCount", "enabled", "createdAt")}},
+    "credential-mongodb": {
         "credential": {
             "credential_cases": case(size("credentials")),
             "credential_templates": fields("kind", "issuer", "validityDays", "enabled", "createdAt")}},

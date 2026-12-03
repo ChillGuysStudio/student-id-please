@@ -76,7 +76,7 @@ Prometheus and Grafana show the metrics, and Loki with Promtail collect the logs
 | Moderation        | PostgreSQL for decisions, bans, discipline, and outbox rows           | None                                    |
 | Discord DMs       | PostgreSQL for channels, membership, and history                      | Single-use tickets and Pub/Sub delivery |
 
-A dedicated database belongs to each service. Sharing a database server in the development deployment does not allow services to use each other's collections or tables. Database foreign keys never cross service boundaries.
+A dedicated database server belongs to each service. Applicant and Credential connect as users that can reach only their own database. Database foreign keys never cross service boundaries.
 
 MongoDB case operations use local transactions and require a replica set. PostgreSQL transactions protect domain changes and event records. Session uses PostgreSQL transaction advisory locks to serialize mutations for one shift. Every service also caches common reads on the cache nodes, as the [cache contract](contracts/cache.md) defines. The cache holds only rebuildable copies, never shift state, scores, locks, or chat history.
 

@@ -80,7 +80,7 @@ The load exits with status 0 when every source is `ok` or `partial`, 3 when anot
 
 ### Check database failover
 
-Player, Session, Moderation, Discord DMs, and Server Rules each run three PostgreSQL nodes under Patroni, with one shared etcd. Applicant and Credential share a MongoDB replica set of three members, and University Record has its own. List the Player nodes, then run the failover check for every database or for the ones you name:
+Player, Session, Moderation, Discord DMs, and Server Rules each run three PostgreSQL nodes under Patroni, with one shared etcd. Applicant, Credential, and University Record each have their own MongoDB replica set of three members. List the Player nodes, then run the failover check for every database or for the ones you name:
 
 ```sh
 docker compose exec player-db-1 patronictl -c /config/patroni.yml list
@@ -88,7 +88,7 @@ python3 scripts/check_failover.py
 python3 scripts/check_failover.py player-db
 ```
 
-The check kills each primary, waits until another member accepts writes, starts the killed member, and checks that it has both markers. It takes about four minutes for all seven databases. Run nothing else that stops containers at the same time. The names are `player-db`, `session-db`, `moderation-db`, `dms-db`, `rules-db`, `mongodb`, and `university-mongodb`. The [replication contract](docs/contracts/replication.md) defines the topology, and [Fail over a database](docs/demonstration.md#fail-over-a-database) kills one primary by hand.
+The check kills each primary, waits until another member accepts writes, starts the killed member, and checks that it has both markers. It takes about five minutes for all eight databases. Run nothing else that stops containers at the same time. The names are `player-db`, `session-db`, `moderation-db`, `dms-db`, `rules-db`, `applicant-mongodb`, `credential-mongodb`, and `university-mongodb`. The [replication contract](docs/contracts/replication.md) defines the topology, and [Fail over a database](docs/demonstration.md#fail-over-a-database) kills one primary by hand.
 
 ### Inspect the cache ring
 
