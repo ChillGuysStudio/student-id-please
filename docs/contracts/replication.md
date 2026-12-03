@@ -1,6 +1,6 @@
 # Database replication contract
 
-Each private service database has three copies and fails over without an operator. This contract covers the PostgreSQL databases of Player, Session, Moderation, Discord DMs, and Server Rules, the MongoDB deployment that Applicant and Credential share, and the MongoDB deployment of University Record.
+Each private service database has three copies and fails over without an operator. This contract covers the PostgreSQL databases of Player, Session, Moderation, Discord DMs, and Server Rules, and the MongoDB deployments of Applicant, Credential, and University Record. Each service has its own deployment.
 
 `broker-db`, `warehouse-db`, and Redis have one copy. If `broker-db` stops, the Broker accepts no topic event until it returns, and its volume keeps the accepted ones. The warehouse can be loaded again from the sources.
 
@@ -61,7 +61,7 @@ A frozen node, such as a paused container, does not close its sockets. A standby
 
 Each deployment is a replica set with three data-bearing members and majority writes. An arbiter in place of the third member is not enough. With one data-bearing member lost, a majority write cannot complete, so a failover would not restore writes.
 
-Members of one set share a keyfile from a generated secret in `.local/stack`. A keyfile generated in each container would differ between members. Only the first member creates the replica set and its user, on empty volumes. The second and third members copy their data when they join. If the volume of the first member is lost while the others keep theirs, an operator must restore the member by hand. Each member has its own volume and a 256 MB cache, and the health check rules of [development](../development.md) apply.
+Members of one set share a keyfile from a generated secret in `.local/stack`. A keyfile generated in each container would differ between members. Only the first member creates the replica set and its users, on empty volumes. Applicant and Credential connect as a user that can read and write only their own database. The administrator user of each set creates the replica set and the warehouse role, and runs the checks. The second and third members copy their data when they join. If the volume of the first member is lost while the others keep theirs, an operator must restore the member by hand. Each member has its own volume and a 256 MB cache, and the health check rules of [development](../development.md) apply.
 
 | Client | Connection setting |
 | --- | --- |

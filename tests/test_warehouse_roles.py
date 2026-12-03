@@ -55,7 +55,19 @@ class WarehouseRoles(unittest.TestCase):
     def test_mongodb_requires_authentication(self):
         compose = (ROOT / "compose.yaml").read_text()
         self.assertIn("command: [mongod, --replSet, rs0, --keyFile, /data/configdb/replica-set.key,", compose)
-        self.assertNotIn("mongodb://mongodb-1", compose)
+        self.assertNotIn("mongodb://applicant-mongodb-1", compose)
+
+    def test_case_services_use_their_own_replica_set_and_user(self):
+        compose = (ROOT / "compose.yaml").read_text()
+        for service in ("applicant", "credential"):
+            hosts = ",".join(f"{service}-mongodb-{n}:27017" for n in (1, 2, 3))
+            prefix = f"mongodb://{service}:${{{service.upper()}_MONGO_PASSWORD}}@{hosts}/{service}?authSource={service}&"
+            self.assertEqual(compose.count(prefix), 1, service)
+            first = compose.split(f"\n  {service}-mongodb-1:\n", 1)[1].split(f"\n  {service}-mongodb-2:\n", 1)[0]
+            self.assertIn(f"      APP_DB: {service}\n      APP_USER: {service}\n", first)
+            self.assertIn("./config/mongo/app-user.js:/docker-entrypoint-initdb.d/app-user.js:ro,z", first)
+        self.assertNotIn("authSource=admin&replicaSet", compose.split("\n  etl:\n", 1)[0].split("\n  applicant:\n", 1)[1])
+        self.assertIn('roles: [{role: "readWrite", db: database}]', (ROOT / "config/mongo/app-user.js").read_text())
 
 
 if __name__ == "__main__":

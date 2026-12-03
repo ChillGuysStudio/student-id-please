@@ -224,11 +224,12 @@ class SetupTests(unittest.TestCase):
         for name in ("cache-2", "cache-3"):
             node = re.split(r"\n  [a-z]", compose.split(f"\n  {name}:\n", 1)[1], maxsplit=1)[0]
             self.assertIn("--maxmemory, 48mb", node)
-        self.assertNotIn("cache-1", compose.split("\n  redis:\n", 1)[1].split("\n  mongodb-1:\n", 1)[0])
+        self.assertNotIn("cache-1", compose.split("\n  redis:\n", 1)[1].split("\n  applicant-mongodb-1:\n", 1)[0])
 
     def test_mongodb_replica_sets_have_three_members_and_one_key(self):
         compose = (ROOT / "compose.yaml").read_text()
-        for name, key in (("mongodb", "mongo-cases.key"), ("university-mongodb", "mongo-university.key")):
+        for name, key in (("applicant-mongodb", "mongo-applicant.key"), ("credential-mongodb", "mongo-credential.key"),
+                          ("university-mongodb", "mongo-university.key")):
             for member in (f"{name}-1", f"{name}-2", f"{name}-3"):
                 block = compose.split(f"\n  {member}:\n", 1)[1].split(":/data/db\n", 1)[0]
                 self.assertIn(f"    <<: *{name}\n    hostname: {member}\n", block)
@@ -237,10 +238,11 @@ class SetupTests(unittest.TestCase):
                 self.assertEqual("MONGO_INITDB_ROOT_USERNAME" in block, member.endswith("-1"), member)
             self.assertNotIn(f"\n  {name}:\n", compose)
         self.assertNotIn("directConnection", compose)
-        self.assertEqual(compose.count("MONGO_INITDB_ROOT_USERNAME:"), 2)
+        self.assertEqual(compose.count("MONGO_INITDB_ROOT_USERNAME:"), 3)
         setup.prepare(self.root)
-        keys = [(self.root / ".local/stack" / key).read_text() for key in ("mongo-cases.key", "mongo-university.key")]
-        self.assertNotEqual(*keys)
+        keys = [(self.root / ".local/stack" / key).read_text()
+                for key in ("mongo-applicant.key", "mongo-credential.key", "mongo-university.key")]
+        self.assertEqual(len(set(keys)), 3)
         for key in keys:
             self.assertRegex(key, r"^[A-Za-z0-9+/]{6,1024}\n$")
 

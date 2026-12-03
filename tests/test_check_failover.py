@@ -63,7 +63,7 @@ class CheckFailover(unittest.TestCase):
         with mock.patch.object(check.subprocess, "run", side_effect=check.subprocess.TimeoutExpired("x", 30)):
             self.assertNotEqual(check.compose("ps").returncode, 0)
             self.assertIsNone(check.Postgres("player-db").primary())
-            self.assertIsNone(check.Mongo("mongodb").primary())
+            self.assertIsNone(check.Mongo("applicant-mongodb").primary())
 
     def test_primary_selection_reads_each_member(self):
         replies = {"player-db-1": "t", "player-db-2": "f", "player-db-3": "t"}
@@ -72,9 +72,9 @@ class CheckFailover(unittest.TestCase):
             self.assertIsNone(check.Postgres("player-db").primary(skip="player-db-2"))
             self.assertTrue(check.Postgres("player-db").rejoined("player-db-1"))
             self.assertFalse(check.Postgres("player-db").rejoined("player-db-2"))
-        replies = {"mongodb-1": "noise\nfalse\n", "mongodb-2": "", "mongodb-3": "true\n"}
+        replies = {"applicant-mongodb-1": "noise\nfalse\n", "applicant-mongodb-2": "", "applicant-mongodb-3": "true\n"}
         with mock.patch.object(check, "compose", side_effect=lambda *a, **k: mock.Mock(returncode=0, stdout=replies[a[2]])):
-            self.assertEqual(check.Mongo("mongodb").primary(), "mongodb-3")
+            self.assertEqual(check.Mongo("applicant-mongodb").primary(), "applicant-mongodb-3")
 
     def test_it_covers_every_replicated_database(self):
         compose = (ROOT / "compose.yaml").read_text()

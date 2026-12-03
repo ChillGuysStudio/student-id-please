@@ -103,11 +103,16 @@ x-mongo: &mongo
   healthcheck: *mongo-healthcheck
   restart: unless-stopped
 
-x-mongodb: &mongodb
+x-applicant-mongodb: &applicant-mongodb
   <<: *mongo
-  environment: &mongodb-environment
-    MONGO_ADMIN_USERNAME: case_services
-    MONGO_ADMIN_PASSWORD: ${CASES_MONGO_PASSWORD:?Set CASES_MONGO_PASSWORD in .env}
+  environment: &applicant-mongodb-environment
+    MONGO_ADMIN_USERNAME: applicant_admin
+    MONGO_ADMIN_PASSWORD: ${APPLICANT_MONGO_ADMIN_PASSWORD:?Set APPLICANT_MONGO_ADMIN_PASSWORD in .env}
+x-credential-mongodb: &credential-mongodb
+  <<: *mongo
+  environment: &credential-mongodb-environment
+    MONGO_ADMIN_USERNAME: credential_admin
+    MONGO_ADMIN_PASSWORD: ${CREDENTIAL_MONGO_ADMIN_PASSWORD:?Set CREDENTIAL_MONGO_ADMIN_PASSWORD in .env}
 x-university-mongodb: &university-mongodb
   <<: *mongo
   environment: &university-mongodb-environment
@@ -362,17 +367,21 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
-  mongodb-1:
-    <<: *mongodb
-    hostname: mongodb-1
+  applicant-mongodb-1:
+    <<: *applicant-mongodb
+    hostname: applicant-mongodb-1
     environment:
-      <<: *mongodb-environment
-      # Only the first member creates the user. The other members copy it when they join.
-      MONGO_INITDB_ROOT_USERNAME: case_services
-      MONGO_INITDB_ROOT_PASSWORD: ${CASES_MONGO_PASSWORD}
+      <<: *applicant-mongodb-environment
+      # Only the first member creates the users. The other members copy them when they join.
+      MONGO_INITDB_ROOT_USERNAME: applicant_admin
+      MONGO_INITDB_ROOT_PASSWORD: ${APPLICANT_MONGO_ADMIN_PASSWORD}
+      APP_DB: applicant
+      APP_USER: applicant
+      APP_PASSWORD: ${APPLICANT_MONGO_PASSWORD:?Set APPLICANT_MONGO_PASSWORD in .env}
     volumes:
-      - ./.local/stack/mongo-cases.key:/run/replica-set.key:ro,z
-      - mongo-data-1:/data/db
+      - ./.local/stack/mongo-applicant.key:/run/replica-set.key:ro,z
+      - ./config/mongo/app-user.js:/docker-entrypoint-initdb.d/app-user.js:ro,z
+      - applicant-mongo-data-1:/data/db
     healthcheck:
       <<: *mongo-healthcheck
       test:
@@ -383,20 +392,59 @@ services:
           --eval 'try { rs.status(); }
           catch (e) { if (e.codeName !== "NotYetInitialized") throw e;
           rs.initiate({_id: "rs0", settings: {heartbeatIntervalMillis: 500},
-          members: [1, 2, 3].map(n => ({_id: n, host: "mongodb-" + n + ":27017"}))}); }
+          members: [1, 2, 3].map(n => ({_id: n, host: "applicant-mongodb-" + n + ":27017"}))}); }
           const h = db.hello(); quit(h.isWritablePrimary || h.secondary ? 0 : 1);'
-  mongodb-2:
-    <<: *mongodb
-    hostname: mongodb-2
+  applicant-mongodb-2:
+    <<: *applicant-mongodb
+    hostname: applicant-mongodb-2
     volumes:
-      - ./.local/stack/mongo-cases.key:/run/replica-set.key:ro,z
-      - mongo-data-2:/data/db
-  mongodb-3:
-    <<: *mongodb
-    hostname: mongodb-3
+      - ./.local/stack/mongo-applicant.key:/run/replica-set.key:ro,z
+      - applicant-mongo-data-2:/data/db
+  applicant-mongodb-3:
+    <<: *applicant-mongodb
+    hostname: applicant-mongodb-3
     volumes:
-      - ./.local/stack/mongo-cases.key:/run/replica-set.key:ro,z
-      - mongo-data-3:/data/db
+      - ./.local/stack/mongo-applicant.key:/run/replica-set.key:ro,z
+      - applicant-mongo-data-3:/data/db
+  credential-mongodb-1:
+    <<: *credential-mongodb
+    hostname: credential-mongodb-1
+    environment:
+      <<: *credential-mongodb-environment
+      # Only the first member creates the users. The other members copy them when they join.
+      MONGO_INITDB_ROOT_USERNAME: credential_admin
+      MONGO_INITDB_ROOT_PASSWORD: ${CREDENTIAL_MONGO_ADMIN_PASSWORD}
+      APP_DB: credential
+      APP_USER: credential
+      APP_PASSWORD: ${CREDENTIAL_MONGO_PASSWORD:?Set CREDENTIAL_MONGO_PASSWORD in .env}
+    volumes:
+      - ./.local/stack/mongo-credential.key:/run/replica-set.key:ro,z
+      - ./config/mongo/app-user.js:/docker-entrypoint-initdb.d/app-user.js:ro,z
+      - credential-mongo-data-1:/data/db
+    healthcheck:
+      <<: *mongo-healthcheck
+      test:
+        - CMD-SHELL
+        - >-
+          mongosh --quiet --host 127.0.0.1
+          --username "$${MONGO_ADMIN_USERNAME}" --password "$${MONGO_ADMIN_PASSWORD}" --authenticationDatabase admin
+          --eval 'try { rs.status(); }
+          catch (e) { if (e.codeName !== "NotYetInitialized") throw e;
+          rs.initiate({_id: "rs0", settings: {heartbeatIntervalMillis: 500},
+          members: [1, 2, 3].map(n => ({_id: n, host: "credential-mongodb-" + n + ":27017"}))}); }
+          const h = db.hello(); quit(h.isWritablePrimary || h.secondary ? 0 : 1);'
+  credential-mongodb-2:
+    <<: *credential-mongodb
+    hostname: credential-mongodb-2
+    volumes:
+      - ./.local/stack/mongo-credential.key:/run/replica-set.key:ro,z
+      - credential-mongo-data-2:/data/db
+  credential-mongodb-3:
+    <<: *credential-mongodb
+    hostname: credential-mongodb-3
+    volumes:
+      - ./.local/stack/mongo-credential.key:/run/replica-set.key:ro,z
+      - credential-mongo-data-3:/data/db
   player:
     deploy:
       replicas: 2
@@ -570,7 +618,7 @@ services:
       CONTROL_PLANE_NAME: applicant
       CONTROL_PLANE_TOKEN: ${APPLICANT_CONTROL_TOKEN:?Set APPLICANT_CONTROL_TOKEN in .env}
       SERVER_ADDRESS: 0.0.0.0
-      MONGODB_URI: mongodb://case_services:${CASES_MONGO_PASSWORD}@mongodb-1:27017,mongodb-2:27017,mongodb-3:27017/applicant?authSource=admin&replicaSet=rs0&w=majority&retryWrites=true&serverSelectionTimeoutMS=600&connectTimeoutMS=500&heartbeatFrequencyMS=500&waitQueueTimeoutMS=600&socketTimeoutMS=5000
+      MONGODB_URI: mongodb://applicant:${APPLICANT_MONGO_PASSWORD}@applicant-mongodb-1:27017,applicant-mongodb-2:27017,applicant-mongodb-3:27017/applicant?authSource=applicant&replicaSet=rs0&w=majority&retryWrites=true&serverSelectionTimeoutMS=600&connectTimeoutMS=500&heartbeatFrequencyMS=500&waitQueueTimeoutMS=600&socketTimeoutMS=5000
     healthcheck:
       test: [CMD, bash, -c, 'exec 3<>/dev/tcp/127.0.0.1/8081 && printf "GET /health HTTP/1.0\r\n\r\n" >&3 && head -1 <&3 | grep -q " 200"']
       interval: 10s
@@ -578,11 +626,11 @@ services:
       retries: 12
       start_period: 30s
     depends_on:
-      mongodb-1:
+      applicant-mongodb-1:
         condition: service_healthy
-      mongodb-2:
+      applicant-mongodb-2:
         condition: service_healthy
-      mongodb-3:
+      applicant-mongodb-3:
         condition: service_healthy
     restart: unless-stopped
   credential:
@@ -596,7 +644,7 @@ services:
       SERVICE_NAME: credential
       CONTROL_PLANE_NAME: credential
       CONTROL_PLANE_TOKEN: ${CREDENTIAL_CONTROL_TOKEN:?Set CREDENTIAL_CONTROL_TOKEN in .env}
-      MONGODB_URI: mongodb://case_services:${CASES_MONGO_PASSWORD}@mongodb-1:27017,mongodb-2:27017,mongodb-3:27017/credential?authSource=admin&replicaSet=rs0&w=majority&retryWrites=true&serverSelectionTimeoutMS=600&connectTimeoutMS=500&heartbeatFrequencyMS=500&waitQueueTimeoutMS=600&socketTimeoutMS=5000
+      MONGODB_URI: mongodb://credential:${CREDENTIAL_MONGO_PASSWORD}@credential-mongodb-1:27017,credential-mongodb-2:27017,credential-mongodb-3:27017/credential?authSource=credential&replicaSet=rs0&w=majority&retryWrites=true&serverSelectionTimeoutMS=600&connectTimeoutMS=500&heartbeatFrequencyMS=500&waitQueueTimeoutMS=600&socketTimeoutMS=5000
     healthcheck:
       test: [CMD, bash, -c, 'exec 3<>/dev/tcp/127.0.0.1/8082 && printf "GET /health HTTP/1.0\r\n\r\n" >&3 && head -1 <&3 | grep -q " 200"']
       interval: 10s
@@ -604,11 +652,11 @@ services:
       retries: 12
       start_period: 30s
     depends_on:
-      mongodb-1:
+      credential-mongodb-1:
         condition: service_healthy
-      mongodb-2:
+      credential-mongodb-2:
         condition: service_healthy
-      mongodb-3:
+      credential-mongodb-3:
         condition: service_healthy
     restart: unless-stopped
   university-mongodb-1:
@@ -835,8 +883,8 @@ services:
       ETL_MODERATION_DATABASE_URL: postgres://warehouse_reader:${WAREHOUSE_READER_PASSWORD}@moderation-db-1:5432,moderation-db-2:5432,moderation-db-3:5432/moderation?sslmode=disable&target_session_attrs=prefer-standby
       ETL_DISCORD_DMS_DATABASE_URL: postgres://warehouse_reader:${WAREHOUSE_READER_PASSWORD}@dms-db-1:5432,dms-db-2:5432,dms-db-3:5432/discord_dms?sslmode=disable&target_session_attrs=prefer-standby
       ETL_RULES_DATABASE_URL: postgres://warehouse_reader:${WAREHOUSE_READER_PASSWORD}@rules-db-1:5432,rules-db-2:5432,rules-db-3:5432/server_rules?sslmode=disable&target_session_attrs=prefer-standby
-      ETL_APPLICANT_URI: mongodb://warehouse_reader:${WAREHOUSE_READER_PASSWORD}@mongodb-1:27017,mongodb-2:27017,mongodb-3:27017/applicant?authSource=applicant&replicaSet=rs0&readPreference=secondaryPreferred
-      ETL_CREDENTIAL_URI: mongodb://warehouse_reader:${WAREHOUSE_READER_PASSWORD}@mongodb-1:27017,mongodb-2:27017,mongodb-3:27017/credential?authSource=credential&replicaSet=rs0&readPreference=secondaryPreferred
+      ETL_APPLICANT_URI: mongodb://warehouse_reader:${WAREHOUSE_READER_PASSWORD}@applicant-mongodb-1:27017,applicant-mongodb-2:27017,applicant-mongodb-3:27017/applicant?authSource=applicant&replicaSet=rs0&readPreference=secondaryPreferred
+      ETL_CREDENTIAL_URI: mongodb://warehouse_reader:${WAREHOUSE_READER_PASSWORD}@credential-mongodb-1:27017,credential-mongodb-2:27017,credential-mongodb-3:27017/credential?authSource=credential&replicaSet=rs0&readPreference=secondaryPreferred
       ETL_UNIVERSITY_RECORD_URI: mongodb://warehouse_reader:${WAREHOUSE_READER_PASSWORD}@university-mongodb-1:27017,university-mongodb-2:27017,university-mongodb-3:27017/university_records?authSource=university_records&replicaSet=rs0&readPreference=secondaryPreferred
     depends_on:
       warehouse-db:
@@ -859,9 +907,12 @@ volumes:
   dms-data-2:
   dms-data-3:
   broker-db-data:
-  mongo-data-1:
-  mongo-data-2:
-  mongo-data-3:
+  applicant-mongo-data-1:
+  applicant-mongo-data-2:
+  applicant-mongo-data-3:
+  credential-mongo-data-1:
+  credential-mongo-data-2:
+  credential-mongo-data-3:
   university-mongo-data-1:
   university-mongo-data-2:
   university-mongo-data-3:
