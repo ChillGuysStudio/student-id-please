@@ -6,7 +6,7 @@ bootstrap:
     retry_timeout: 3
     maximum_lag_on_failover: 1048576
     synchronous_mode: true
-    # Without etcd, a primary that reaches every other member keeps accepting writes.
+    # Without an etcd majority, a primary that reaches every other member keeps accepting writes.
     failsafe_mode: true
     postgresql:
       use_pg_rewind: true

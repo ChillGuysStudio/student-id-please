@@ -80,7 +80,7 @@ The load exits with status 0 when every source is `ok` or `partial`, 3 when anot
 
 ### Check database failover
 
-Player, Session, Moderation, Discord DMs, and Server Rules each run three PostgreSQL nodes under Patroni, with one shared etcd. Applicant, Credential, and University Record each have their own MongoDB replica set of three members. List the Player nodes, then run the failover check for every database or for the ones you name:
+Player, Session, Moderation, Discord DMs, and Server Rules each run three PostgreSQL nodes under Patroni, with one shared etcd cluster of three members. Applicant, Credential, and University Record each have their own MongoDB replica set of three members. List the Player nodes, then run the failover check for every database or for the ones you name:
 
 ```sh
 docker compose exec player-db-1 patronictl -c /config/patroni.yml list
