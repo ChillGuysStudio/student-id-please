@@ -1,7 +1,6 @@
 """Test local documentation links and image references."""
 
 import importlib.util
-import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -51,11 +50,11 @@ class DocumentationTests(unittest.TestCase):
 
 
 class ArchitectureDiagram(unittest.TestCase):
-    def test_embedded_copies_match_the_mermaid_source(self):
-        source = (ROOT / "docs/diagrams/architecture.mmd").read_text().strip()
-        for name in ("docs/architecture.md",):
-            blocks = re.findall(r"```mermaid\n(.*?)\n```", (ROOT / name).read_text(), re.S)
-            self.assertEqual([block.strip() for block in blocks], [source], name)
+    def test_architecture_page_shows_the_drawn_diagram(self):
+        page = (ROOT / "docs/architecture.md").read_text()
+        self.assertIn('src="architecture.png"', page)
+        self.assertNotIn("```mermaid", page)
+        self.assertFalse((ROOT / "docs/diagrams").exists())
 
     def test_readme_shows_the_drawn_diagram(self):
         readme = (ROOT / "README.md").read_text()
