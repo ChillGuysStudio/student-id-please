@@ -66,9 +66,9 @@ SessionContext = {session: Session, player: Participant}
 | `PUT /api/v1/sessions/{session_id}/roles` | Session owner | `{participants: Participant[]}` | `200 Session`<br>The body includes the complete roster with exactly one Moderator. |
 | `GET /api/v1/sessions/{session_id}` | Participant | None | `200 Session` |
 | `POST /api/v1/sessions/{session_id}/start` | Session owner | Empty object | `200 Session`<br>Pins the current published rules and a university snapshot; freezes roster and roles. |
-| `POST /api/v1/sessions/{session_id}/cases` | Assigned Moderator | `{entry_service: "applicant" \| "credential" \| "university_record"}` | `202 CaseStatus`<br>Calls the selected initializer with internal scenario `random` and reserves the current-case slot. |
-| `GET /api/v1/sessions/{session_id}/cases/{case_id}/status` | Participant, including Moderation on behalf of the assigned Moderator | None | `200 CaseStatus`<br>The service queries all three case owners and records aggregate readiness before returning. Moderation and Rules use gRPC `SessionService.GetCaseStatus`. |
-| `POST /api/v1/sessions/{session_id}/end` | Session owner | Empty object | `200 Session` in `ended`, including retries. `202 Session` in `ending` while the end-shift [saga](transactions.md) runs. A compensated saga returns `409 PROGRESSION_REJECTED` and reopens the shift. [End a shift](#end-a-shift) lists every response. |
+| `POST /api/v1/sessions/{session_id}/cases` | Assigned Moderator | `{entry_service: "applicant" \| "credential" \| "university_record"}` | `202 CaseStatus` with `state` `ready`, or `pending` while the case transaction runs<br>Reserves the current-case slot and starts the [case transaction](transactions.md#start-a-case) with internal scenario `random`. A failed transaction returns `409 CASE_INITIALIZATION_FAILED`, `503 TRANSACTION_ABORTED`, or `503 COORDINATOR_UNAVAILABLE` and frees the slot. |
+| `GET /api/v1/sessions/{session_id}/cases/{case_id}/status` | Participant, including Moderation on behalf of the assigned Moderator | None | `200 CaseStatus`<br>Session reads the case state from its own database. The case is `ready` once the case transaction stored the records of all three case services. Moderation and Rules use gRPC `SessionService.GetCaseStatus`. |
+| `POST /api/v1/sessions/{session_id}/end` | Session owner | Empty object | `200 Session` in `ended`, including retries. With the saga, `202 Session` in `ending` while the end-shift [saga](transactions.md) runs, and a compensated saga returns `409 PROGRESSION_REJECTED` and reopens the shift. With two-phase commit, an abort returns `409` or `503` and leaves the shift `active`. [End a shift](#end-a-shift) lists every response. |
 | `DELETE /api/v1/sessions/{session_id}` | Session owner, lobby only | None | `204`, no body |
 | `GET /internal/v1/sessions/{session_id}/context`<br>gRPC `SessionService.GetSessionContext` | Case services, Moderation, Rules, University Record, or DMs | Query `player_id: Id` | `200 SessionContext`<br>The service validates participation. Callers check the required role and status. |
 | `POST /internal/v1/events/{topic}`<br>gRPC `EventConsumerService.DeliverEvent` | Message Broker delivery of `DecisionScored` | Event | `200 {event_id: Id, applied: Bool}` |
@@ -87,17 +87,20 @@ Normal gameplay requests the internal `random` scenario. Fixed scenarios are int
 
 Only one case can be current. The Server Moderation Session Service allows a new case after it applies `DecisionScored` for the current case. It accepts one event for that case and rejects events for other cases. The service then increments `processed_count`, adds `score_delta`, and accumulates `penalty`.
 
-Ending a shift with a pending or undecided case returns `409`. A scoring event still in transit also returns `409`. The owner can retry after Session applies the event. Session sets the shift to `ending` and starts the end-shift [saga](transactions.md), which the Message Broker coordinates. Player awards the XP, and Session then sets the shift to `ended` and returns `200`, or `202` while the saga still runs. Session no longer publishes `ShiftEnded`. Case-start and new decision requests reject ended shifts. The end operation enters `ending` until the saga is final.
+Ending a shift with a pending or undecided case returns `409`. A scoring event still in transit also returns `409`. The owner can retry after Session applies the event. Session runs the end-shift [transaction](transactions.md), which the Message Broker coordinates, as a saga or with two-phase commit, as `TRANSACTION_MODE` selects. With the saga, Session sets the shift to `ending`, Player awards the XP, and Session then sets the shift to `ended` and returns `200`, or `202` while the saga still runs. With two-phase commit, Session and Player commit together and the end returns `200`. Session no longer publishes `ShiftEnded`. Case-start and new decision requests reject ended shifts. With the saga, the end operation enters `ending` until the saga is final.
 
 ### End a shift
 
-`POST /api/v1/sessions/{session_id}/end` takes `Idempotency-Key: <UUID>` and the body `{}`. Reads of the session show `ending` while the saga runs.
+`POST /api/v1/sessions/{session_id}/end` takes `Idempotency-Key: <UUID>` and the body `{}`. With the saga, reads of the session show `ending` while the saga runs. With two-phase commit, the shift stays `active` until the transaction commits.
 
 | Status and code | When |
 | --- | --- |
-| `200 Session` in `ended` | The saga completed within the request. A retry with the same key returns the stored response. An end with another key for an ended shift also returns `200`. |
-| `202 Session` in `ending` | The saga still runs, the Broker failed, or it did not answer. A retry before Session stores a final response, and an end with another key for an `ending` shift, also return `202`. |
-| `409 PROGRESSION_REJECTED` | The saga is compensating or compensated. The shift becomes `active` again, and the owner can end it with a new key. A retry with the same key returns the stored `409`. |
+| `200 Session` in `ended` | The saga completed within the request, or the two-phase transaction committed. A retry with the same key returns the stored response. An end with another key for an ended shift also returns `200`. |
+| `202 Session` in `ending` | Saga only. The saga still runs, the Broker failed, or it did not answer. A retry before Session stores a final response, and an end with another key for an `ending` shift, also return `202`. |
+| `409 PROGRESSION_REJECTED` | The saga is compensating or compensated, or Player rejected the two-phase award. The shift is `active` again, and the owner can end it with a new key. A retry with the same key returns the stored `409`. |
+| `409 SESSION_CHANGED` | Two-phase only. The session changed between Session's read and its prepare. |
+| `503 TRANSACTION_ABORTED` | Two-phase only. A participant was busy, timed out, or unavailable. The shift stays `active`. `Retry-After: 1`. |
+| `503 COORDINATOR_UNAVAILABLE` | Two-phase only. The Broker or `broker-db` did not answer. A retry with the same key joins the transaction. `Retry-After: 1`. |
 | `400 IDEMPOTENCY_KEY_REQUIRED` | The `Idempotency-Key` header is missing or is not a UUID. |
 | `401 UNAUTHORIZED` | The request has no valid access token. |
 | `403 SESSION_FORBIDDEN` | The caller is not the session owner. |

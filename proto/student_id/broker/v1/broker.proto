@@ -139,11 +139,14 @@ message SagaPage {
   string next_page_token = 2;
 }
 
+// One saga or two-phase transaction. saga_id holds the transaction ID of a
+// two-phase item.
 message SagaSummary {
   string saga_id = 1;
   string flow = 2;
   string initiator = 3;
-  // running, compensating, completed, or compensated.
+  // Saga: running, compensating, completed, or compensated. Two-phase commit:
+  // preparing, committing, aborting, committed, or aborted.
   string state = 4;
   repeated SagaStepSummary steps = 5;
   // Set when the saga compensates.
@@ -153,15 +156,18 @@ message SagaSummary {
   google.protobuf.Timestamp created_at = 9;
   google.protobuf.Timestamp deadline = 10;
   google.protobuf.Timestamp updated_at = 11;
-  // Unset until the saga is completed or compensated.
+  // Unset until the item is final.
   google.protobuf.Timestamp finished_at = 12;
+  // saga or 2pc.
+  string protocol = 13;
 }
 
 message SagaStepSummary {
   int32 position = 1;
   string service = 2;
   string operation = 3;
-  // pending, done, failed, compensated, or skipped.
+  // Saga: pending, done, failed, compensated, or skipped. Two-phase commit:
+  // pending, prepared, read_only, rejected, failed, or done.
   string state = 4;
   int32 attempts = 5;
   int32 compensation_attempts = 6;

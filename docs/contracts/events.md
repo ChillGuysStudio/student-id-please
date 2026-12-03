@@ -2,13 +2,11 @@
 
 The payload types come from the [domain contract](domain.md), [case initialization](cases.md), and [service APIs](api.md). The Message Broker carries these events as topics. The [queues and topics contract](queues.md) defines publish, push delivery, subscriptions, and the allowlists.
 
-Every event uses JSON. `CaseInitialized` uses `schema_version = 2`. The other events use `schema_version = 1`. A topic name equals its `event_type`. The event names and payload fields below are fixed. Removing or changing a required field requires a new major schema version. Consumers accept additional optional fields.
+Every event uses JSON and `schema_version = 1`. A topic name equals its `event_type`. The event names and payload fields below are fixed. Removing or changing a required field requires a new major schema version. Consumers accept additional optional fields.
 
 ```text
 Event<T> = {event_id: Id, event_type: string, schema_version: Int,
-            occurred_at: Time, producer: "applicant" | "credential" | "university_record" |
-            "moderation" | "session", correlation_id: Id, payload: T}
-// CaseInitializedPayload is the version-2 three-variant union in cases.md.
+            occurred_at: Time, producer: "moderation" | "session", correlation_id: Id, payload: T}
 DecisionScoredPayload = {decision_id: Id, session_id: Id, case_id: Id, moderator_id: Id,
                         action: Action, correct: Bool, score_delta: Int, penalty: Int}
 ShiftEndedPayload = {session_id: Id, participant_ids: Id[], processed_count: Int,
@@ -19,7 +17,6 @@ DisciplinaryPayload = {disciplinary_action_id: Id, player_id: Id, xp_penalty: In
 
 | Event | Producer | Subscribers | Payload and correlation |
 | --- | --- | --- | --- |
-| `CaseInitialized` (schema 2) | Applicant, Credential, or University Record | Applicant, Credential, University Record | `CaseInitializedPayload`, including required `initialization_attempt_id`<br>`correlation_id = case_id`, never attempt ID |
 | `DecisionScored` | Moderation | Session | `DecisionScoredPayload`<br>`correlation_id = case_id` |
 | `ShiftEnded` | Session, no longer published | Player | `ShiftEndedPayload`<br>`correlation_id = session_id`<br>The end-shift [saga](transactions.md) awards XP instead. Player still applies a stored event once. |
 | `DisciplinaryActionApplied` | Moderation | Player | `DisciplinaryPayload`<br>`correlation_id = disciplinary_action_id` |
@@ -28,11 +25,11 @@ Each subscriber service receives one copy, and its replicas compete for that cop
 
 Version 2 requires the original Session initialization attempt reference in every source branch, including empty outsider bundles. Subscribers enforce [retained initialization authority](cases.md#retained-initialization-authority) before creating or resuming projections. The authenticated producer must be the retained selected initializer; `correlation_id`, `event_id`, and `case_id` are not substitutes for `initialization_attempt_id`.
 
-The old version-1 `CaseInitialized` shape, exchange, queues, and stored events remain historical and unchanged. Its payload has the original `CaseSeed` fields without `initialization_attempt_id` and the same three domain branches. Do not synthesize an attempt reference, upgrade stored envelopes, dual-publish a new case as version 1, or replay unverifiable version-1 messages to authorize new effects. An exact already-completed duplicate can be acknowledged as a no-op. Otherwise quarantine unverifiable history under the existing bounded failure policy and preserve its domain data. This is not a legacy authorization protocol.
+`CaseInitialized` is no longer an event. The [case transaction](transactions.md#case-operations) returns its payload as the result of the `initialize-case` step, and no service publishes or consumes it. Stored `CaseInitialized` events of both versions remain historical and unchanged. The old version-1 `CaseInitialized` shape, exchange, queues, and stored events remain historical as well. Its payload has the original `CaseSeed` fields without `initialization_attempt_id` and the same three domain branches. Do not synthesize an attempt reference, upgrade stored envelopes, dual-publish a new case as version 1, or replay unverifiable version-1 messages to authorize new effects. An exact already-completed duplicate can be acknowledged as a no-op. Otherwise quarantine unverifiable history under the existing bounded failure policy and preserve its domain data. This is not a legacy authorization protocol.
 
 The Broker retries a failed delivery after 1, 5, and 30 seconds, then every 30 seconds. A consumer answers `409` or `422` for a conflicting payload or an invalid schema, and the Broker does not retry it. Neither the Broker nor a consumer drops a failed event. A redelivery keeps the original IDs and remains idempotent.
 
-The topic allowlists grant each producer and subscriber only the topics it needs. Only the Applicant, Credential, and University Record services can read hidden `CaseInitialized` payloads. A service retains an outbox entry until the Broker answers its publish with `200` or `201`. A consumer commits its domain update and inbox record before it answers a delivery. The service retains inbox and domain deduplication records for as long as the related domain records exist.
+The topic allowlists grant each producer and subscriber only the topics it needs. Only the Applicant, Credential, and University Record services read hidden `CaseInitializedPayload` values, as step results. A service retains an outbox entry until the Broker answers its publish with `200` or `201`. A consumer commits its domain update and inbox record before it answers a delivery. The service retains inbox and domain deduplication records for as long as the related domain records exist.
 
 Before the [migration](queues.md#migration), RabbitMQ carried these events on the topic exchanges `student-id.events.v1` and `student-id.events.v2`, with routing keys `case.initialized`, `decision.scored`, `shift.ended`, and `discipline.applied`.
 

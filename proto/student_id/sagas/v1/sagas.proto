@@ -73,6 +73,8 @@ message RunStepRequest {
   string flow = 2;
   string operation = 3;
   string payload_json = 4;
+  // JSON object of the results of the earlier steps, keyed by service name. Empty when no earlier step returned one.
+  string inputs_json = 5;
 }
 
 message CompensateRequest {
@@ -82,12 +84,16 @@ message CompensateRequest {
   string operation = 3;
   string payload_json = 4;
   SagaCause cause = 5;
+  // The same inputs as the step's RunStepRequest.
+  string inputs_json = 6;
 }
 
 message RunStepResponse {
   string saga_id = 1;
   // False when the participant had already applied this step.
   bool applied = 2;
+  // Optional UTF-8 JSON object of at most 64 KiB. A repeated call returns the stored result again.
+  string result_json = 3;
 }
 
 message CompensateResponse {

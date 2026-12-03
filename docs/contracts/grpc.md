@@ -36,11 +36,11 @@ Each area has one package, `student_id.<area>.v1`, in `proto/student_id/<area>/v
 | `student_id.control.v1` | `ControlService` | Every process |
 | `student_id.discovery.v1` | `DiscoveryService` | Discovery |
 | `student_id.broker.v1` | `BrokerService` | Message Broker |
-| `student_id.events.v1` | `EventConsumerService` and `EventEnvelope` | Applicant, Credential, University Record, Session, Player |
-| `student_id.sagas.v1` | `SagaCoordinatorService`<br>`SagaParticipantService` | Message Broker<br>Session, Player |
+| `student_id.events.v1` | `EventConsumerService` and `EventEnvelope` | Session, Player |
+| `student_id.sagas.v1` | `SagaCoordinatorService`<br>`SagaParticipantService` | Message Broker<br>Session, Player, Applicant, Credential, University Record |
+| `student_id.transactions.v1` | `TransactionCoordinatorService`<br>`TransactionParticipantService` | Message Broker<br>Session, Player, Applicant, Credential, University Record |
 | `student_id.player.v1` | `PlayerService` | Player |
 | `student_id.session.v1` | `SessionService` | Session |
-| `student_id.cases.v1` | `CaseOwnerService` | Applicant, Credential, University Record |
 | `student_id.applicant.v1` | `ApplicantService` | Applicant |
 | `student_id.credential.v1` | `CredentialService` | Credential |
 | `student_id.rules.v1` | `RulesService` | Server Rules |
@@ -129,9 +129,9 @@ A gRPC URL is an origin with scheme `http`, a concrete host, and a port, under t
 | Gateway | `ControlService` | Public listener `:8080`. Control listener `:8083` with `/healthz` only. |
 | Message Broker | `BrokerService`, `ControlService`, and forwarding of every other method | `:8080` for Gateway dispatch and `/health` |
 | Discovery | `DiscoveryService`, `ControlService` | `/healthz` |
-| Player, Session | Their service, `EventConsumerService`, `ControlService` | Public routes, `/health`, `/ready` |
-| Applicant, Credential | Their service, `CaseOwnerService`, `EventConsumerService`, `ControlService` | Public routes, `/health`, `/ready` |
-| University Record | `UniversityRecordService`, `CaseOwnerService`, `EventConsumerService`, `ControlService` | Public routes, `/healthz` |
+| Player, Session | Their service, `EventConsumerService`, `SagaParticipantService`, `TransactionParticipantService`, `ControlService` | Public routes, `/health`, `/ready` |
+| Applicant, Credential | Their service, `SagaParticipantService`, `TransactionParticipantService`, `ControlService` | Public routes, `/health`, `/ready` |
+| University Record | `UniversityRecordService`, `SagaParticipantService`, `TransactionParticipantService`, `ControlService` | Public routes, `/healthz` |
 | Server Rules | `RulesService`, `ControlService` | Public routes, `/healthz` |
 | Moderation, Discord DMs | `ControlService` | Public routes, `/healthz`, the DMs WebSocket |
 
@@ -287,8 +287,6 @@ Every forwarded RPC passes through the Broker. A dash means the RPC forbids `ide
 | `SessionService/GetSessionContext` | `session` | `delegated`, and Gateway | `applicant`, `credential`, `rules`, `university_record`, `moderation`, `discord-dms` | - | `GET /internal/v1/sessions/{session_id}/context?player_id={player_id}` |
 | `SessionService/GetAcceptedAttempt` | `session` | `workload` | `university_record`, `applicant`, `credential` | - | `GET /internal/v1/sessions/{session_id}/accepted-attempts/{attempt_id}` |
 | `SessionService/GetCaseStatus` | `session` | `delegated` | `moderation`, `rules` | - | `GET /api/v1/sessions/{session_id}/cases/{case_id}/status` |
-| `CaseOwnerService/StartCase` | `applicant`, `credential`, `university_record` | `workload` | `session` | Equals `attempt_id` | `POST /internal/v1/<owner path>/cases` |
-| `CaseOwnerService/GetCaseState` | `applicant`, `credential`, `university_record` | `workload` | `session` | - | `GET /internal/v1/<owner path>/cases/{case_id}/status` |
 | `ApplicantService/GetApplicant` | `applicant` | `delegated` | `moderation` | - | `GET /internal/v1/applicants/{case_id}?session_id={session_id}` |
 | `CredentialService/GetCredentialResults` | `credential` | `delegated` | `moderation` | - | `GET /internal/v1/cases/{case_id}/credential-results?session_id={session_id}` |
 | `RulesService/GetCurrentRuleSet` | `rules` | `delegated` | `session` | - | `GET /internal/v1/rule-versions/current` |
@@ -312,6 +310,8 @@ These RPCs do not go through the forwarding table:
 | `EventConsumerService/DeliverEvent` | The Broker, hop credential and workload assertion | The selected subscriber replica |
 | `SagaCoordinatorService/StartSaga` | A flow's initiator, service credential | The Broker. See [distributed transactions](transactions.md). |
 | `SagaParticipantService/*` | The Broker, hop credential and workload assertion | The selected step service replica |
+| `TransactionCoordinatorService/RunTransaction` | A flow's initiator, service credential | The Broker. See [distributed transactions](transactions.md). |
+| `TransactionParticipantService/*` | The Broker, hop credential and workload assertion | The selected participant replica |
 | `BrokerService/ListSagas` | `gateway` or `operator`, control credential | The Broker |
 | `DiscoveryService/*` | Registrants, registry readers, `operator`, control credential | Discovery |
 | `ControlService/GetStatus` | `discovery` or `operator`, control credential | Each instance directly |
