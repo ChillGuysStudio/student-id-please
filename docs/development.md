@@ -70,7 +70,7 @@ Docker selects the host's native platform from each published manifest. No AMD64
 matching platform, its owner must publish that platform rather than rely on
 runtime emulation.
 
-Each bind mount ends in `:ro,z`. On an SELinux host such as Fedora, `z` makes Docker relabel the file so containers can read it. Hosts without SELinux ignore the option. Use lowercase `z`, because several services mount the same key files.
+Each bind mount ends in `:ro,z`. On an SELinux host such as Fedora, `z` makes Docker relabel the file so containers can read it. Hosts without SELinux ignore the option. Use lowercase `z`, because several services mount the same key files. Promtail is the exception: it reads Docker's own log directory, which must keep its label, so it runs with `security_opt: [label=disable]` instead. On Fedora, run the stack with Docker Engine 25 or later and its Compose plugin, for example Docker's `docker-ce` and `docker-compose-plugin` packages, not Podman. `docker compose version` must report v2.
 
 Java services select their current gateway adapters. Moderation and DMs use `AUTH_MODE=gateway`. Session's peer clients default to gRPC, not mocks. The Message Broker keeps topic events, deliveries, and subscriptions in `broker-db`. It applies its schema at startup.
 
