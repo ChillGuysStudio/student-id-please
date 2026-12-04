@@ -401,11 +401,10 @@ The ETL service copies analytics data from the eight domain services into `wareh
 	docker compose exec player-db-1 psql -h /tmp -U postgres -d player_db -c 'SET ROLE warehouse_reader' -c 'SELECT count(*) FROM players'
 	```
 
-6. Show the same rule in MongoDB, which has no field grants. The reader can count the documents of the `warehouse_applicant_cases` view, and reading the `applicant_cases` collection fails with `MongoServerError: not authorized on applicant to execute command { find: "applicant_cases" ...`. Export the reader password from `.env` first, so it never appears in the command line:
+6. Show the same rule in MongoDB, which has no field grants. The reader can count the documents of the `warehouse_applicant_cases` view, and reading the `applicant_cases` collection fails with `MongoServerError: not authorized on applicant to execute command { find: "applicant_cases" ...`. Each MongoDB member has the reader password from `.env` in its environment:
 
 	```sh
-	export WAREHOUSE_READER_PASSWORD="$(sed -n "s/^WAREHOUSE_READER_PASSWORD='\(.*\)'$/\1/p" .env)"
-	docker compose exec -e WAREHOUSE_READER_PASSWORD applicant-mongodb-1 sh -c 'mongosh --quiet -u warehouse_reader -p "$WAREHOUSE_READER_PASSWORD" --authenticationDatabase applicant applicant --eval "print(db.warehouse_applicant_cases.countDocuments()); db.applicant_cases.findOne()"'
+	docker compose exec applicant-mongodb-1 sh -c 'mongosh --quiet -u warehouse_reader -p "$WAREHOUSE_READER_PASSWORD" --authenticationDatabase applicant applicant --eval "print(db.warehouse_applicant_cases.countDocuments()); db.applicant_cases.findOne()"'
 	```
 
 These files implement the load:

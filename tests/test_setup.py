@@ -116,6 +116,28 @@ class SetupTests(unittest.TestCase):
         self.assertEqual((self.root / ".env").read_text(), "existing development file")
         self.assertFalse((self.root / ".local").exists())
 
+    def test_add_missing_completes_an_earlier_configuration(self):
+        setup.prepare(self.root)
+        env = self.root / ".env"
+        lines = env.read_text().splitlines()
+        kept = [line for line in lines if not line.startswith(("WAREHOUSE_READER_PASSWORD=", "TRANSACTION_MODE="))]
+        env.write_text("\n".join(kept))
+        (self.root / ".local/stack/mongo-credential.key").unlink()
+        before = read_env(env)
+        names, keys = setup.add_missing(self.root)
+        self.assertEqual(names, ["TRANSACTION_MODE", "WAREHOUSE_READER_PASSWORD"])
+        self.assertEqual(keys, ["mongo-credential.key"])
+        after = read_env(env)
+        self.assertEqual({k: after[k] for k in before}, before)
+        self.assertEqual(after["TRANSACTION_MODE"], "saga")
+        self.assertGreater(len(after["WAREHOUSE_READER_PASSWORD"]), 30)
+        self.assertEqual(setup.add_missing(self.root), ([], []))
+
+    def test_add_missing_needs_an_existing_configuration(self):
+        with self.assertRaisesRegex(ValueError, "No configuration"):
+            setup.add_missing(self.root)
+        self.assertFalse((self.root / ".env").exists())
+
     def test_invalid_ports_create_nothing(self):
         for ports in ((8080, 8080), (0, 8009), (8080, 70000), (70000, 8009)):
             with self.assertRaises(ValueError):
@@ -251,6 +273,12 @@ class SetupTests(unittest.TestCase):
         self.assertNotIn("REDIS_URL", dms)
         for n in (1, 2, 3):
             self.assertIn(f"      redis-sentinel-{n}:\n        condition: service_healthy\n", dms)
+
+    def test_mongodb_members_know_the_warehouse_reader_password(self):
+        compose = (ROOT / "compose.yaml").read_text()
+        for name in ("applicant", "credential", "university"):
+            anchor = compose.split(f"\nx-{name}-mongodb: &{name}-mongodb\n", 1)[1].split("\nx-", 1)[0]
+            self.assertIn("WAREHOUSE_READER_PASSWORD: ${WAREHOUSE_READER_PASSWORD:?", anchor)
 
     def test_etl_runs_every_minute(self):
         compose = (ROOT / "compose.yaml").read_text()
