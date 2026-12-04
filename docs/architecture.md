@@ -2,9 +2,9 @@
 
 The game separates player progression, shift coordination, evidence, admission policy, and chat. Each service owns its storage. Other services use its APIs or events instead of reading its database. The ETL service is the one exception. It reads the columns in the [warehouse contract](contracts/warehouse.md) as a read-only role.
 
-The diagram below shows the services, replicas, request paths, storage, event connections, and monitoring. The Message Broker carries both targeted requests and topic events, and keeps topic state in `broker-db`. Its editable source is [`docs/architecture.drawio`](architecture.drawio). [Game flows](flows.md) describe the request and event sequences. [Integration principles](integration.md) explain how mocks and real peers use these contracts.
+The diagram below shows the services, replicas, request paths, replicated storage, the cache ring, the ETL and warehouse, event and transaction connections, and monitoring. The Message Broker carries both targeted requests and topic events, and keeps topic state in `broker-db`. Its editable source is [`docs/architecture.drawio`](architecture.drawio). [Game flows](flows.md) describe the request and event sequences. [Integration principles](integration.md) explain how mocks and real peers use these contracts.
 
-<img src="architecture.png" alt="Architecture diagram: clients, gateway, Message Broker, Service Discovery, the domain services with their storage, and monitoring" width="1080"/>
+<img src="architecture.png" alt="Architecture diagram: clients, gateway, Message Broker with its transaction coordinator, Service Discovery, the domain services with their replicated storage, the cache ring, the ETL and warehouse, and monitoring" width="1080"/>
 
 ## Request paths
 
