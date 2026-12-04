@@ -5,44 +5,44 @@
    "service": "player",
    "submodule": "player-service",
    "repository": "Tirppy/student-id-player-service",
-   "version": "5.0.7",
-   "source_sha": "741318fcb3eefc8b4d7d4f193487b46cc092e141",
-   "image": "tirppy/student-id-player-service@sha256:bd5360f6bc958df5e934ea0fa16a77575ddcda86ab49dac5813860cac57d7fe7",
+   "version": "5.0.8",
+   "source_sha": "2a23cf6b48b96c3b5b5f475f4d397d87e9b416c6",
+   "image": "tirppy/student-id-player-service@sha256:2000564314b4fbc584b4932ac93f5122cf2c489d825a066ab0527daff71940d1",
    "platforms": {
-    "amd64": "sha256:a48fbc64b09b9dc2f724d6841b9ca8f78bf97e01d59fa4e2d6ae613455f5dc56",
-    "arm64": "sha256:a8499ba947c17444d96cf56d262fc186a2df18439cc3ae4d00e6a14645196bcf"
+    "amd64": "sha256:2d5b09f498cd2bea61191e0a98a68165c6bd733417a44635532c245b011ae6ed",
+    "arm64": "sha256:02942eccab972242c63ac82f8002cee2a2aead56f76c21414253abaa772394c6"
    },
    "configs": {
-    "amd64": "sha256:b6e9fe083ec28df02132af429b4a903a3c29580c63f628c2e946d8ef1f5bc831",
-    "arm64": "sha256:f96556b024732141d76639edb12f8ab98847b1d0dd4a76cb880c13f899f5cc29"
+    "amd64": "sha256:1d8c93f9c933253b1eb4fa0a0ac59b752dde194a6313f48a2def0913c5c193a9",
+    "arm64": "sha256:517a54d3910e3a02df9e8d09d6b1c7891f8e0d97ca258947c179ab78b502e123"
    },
    "revision_labels": {
-    "amd64": "741318fcb3eefc8b4d7d4f193487b46cc092e141",
-    "arm64": "741318fcb3eefc8b4d7d4f193487b46cc092e141"
+    "amd64": "2a23cf6b48b96c3b5b5f475f4d397d87e9b416c6",
+    "arm64": "2a23cf6b48b96c3b5b5f475f4d397d87e9b416c6"
    },
-   "publication_run": 47308251497,
+   "publication_run": 47335359833,
    "repository_source_labels_verified": true
   },
   {
    "service": "session",
    "submodule": "session-service",
    "repository": "Tirppy/student-id-session-service",
-   "version": "5.0.7",
-   "source_sha": "40329e9b1d5f675e1b1ccc17a213bc0593d5f64f",
-   "image": "tirppy/student-id-session-service@sha256:de3841b566498ac1ed550644cf63df20f5dc54b5365f86f4ba1efa5d49f7df88",
+   "version": "5.0.8",
+   "source_sha": "3d96dd24de228f6d823e0c1a7e528e34343697b5",
+   "image": "tirppy/student-id-session-service@sha256:7ff049857c43b2837ff87b3a175ed05187c90180b2d2efde3ab6eff1c3939750",
    "platforms": {
-    "amd64": "sha256:d8bfe61bef0aba080d2de3fc6261afa54e4e1da68d57f69c1560cb3fe75b1678",
-    "arm64": "sha256:be46c15c811d2fc70d4be148101f5fe6ec7d41a4eae779bc705528dc51fe8842"
+    "amd64": "sha256:008b5f16f2f03d42c03f92d82a3c1bd9d31a8ac9c3521c2f4e661836f86a2825",
+    "arm64": "sha256:1a0df76ab091c69d423883a61ab00a5815f4bb6b3c14c2b76e847c82d4c2d3bd"
    },
    "configs": {
-    "amd64": "sha256:f636b5869bf9a1b05f17a9dd0bbf2027a1f3fddfa3e06f29270b82906b626e70",
-    "arm64": "sha256:69cb9573284ff73491a426f4009acee84ea67966f31e23477f42921db685dbb5"
+    "amd64": "sha256:59587ef9dd4131e5855c0598485f9bbf6eda7127aea7da57a0e370c01848630d",
+    "arm64": "sha256:8a803c82fa75fc8790c66cc86f8a5225432c0b9a90597a90eb77f973385fa0e9"
    },
    "revision_labels": {
-    "amd64": "40329e9b1d5f675e1b1ccc17a213bc0593d5f64f",
-    "arm64": "40329e9b1d5f675e1b1ccc17a213bc0593d5f64f"
+    "amd64": "3d96dd24de228f6d823e0c1a7e528e34343697b5",
+    "arm64": "3d96dd24de228f6d823e0c1a7e528e34343697b5"
    },
-   "publication_run": 47308853072,
+   "publication_run": 47338758915,
    "repository_source_labels_verified": true
   },
   {
@@ -71,44 +71,44 @@
    "service": "applicant",
    "submodule": "applicant-service",
    "repository": "mcittkmims/applicant-service",
-   "version": "5.0.5",
-   "source_sha": "7b52ddae1fe5b87a3ffffdb35fce4464534f83b9",
-   "image": "mcittkmims/applicant-service@sha256:98aba600fdc6f4ddd07e3a88ff28f0fd4e85da19f717a188253e1c900082e704",
+   "version": "5.0.6",
+   "source_sha": "a5c4f8b5cb465940aea40cc9e142c6e211d9fa3f",
+   "image": "mcittkmims/applicant-service@sha256:b0d3ca8b875d255927d25e04219134ff5f8811a52b1cab3d60a580fdcaad9e91",
    "platforms": {
-    "amd64": "sha256:a6b4348604236e348987d494faf1c101ac3a678b48ebecdc6b02695fc8df9141",
-    "arm64": "sha256:773c2a726207b4f3e634b4831e7ebefd1a9c943b7ba57d8c1859e79f10f4e7da"
+    "amd64": "sha256:18d1847f6ed5d00e9682b2ce233847f7774ab0b7c8a4630b682f31cd32d5fca5",
+    "arm64": "sha256:2e29e01fb0d9b16c62dccbcfdd4f8f8a9c8b09ef799928dd7f19b8f41da12188"
    },
    "configs": {
-    "amd64": "sha256:8e7f6eb59c236f3c3472012d12625d7138dc5c7c43c52aec7415b616c1b60282",
-    "arm64": "sha256:a1b75d9a06843d04a03d751736c9b7762295eaf9d3ce27ffda87a88febb354c2"
+    "amd64": "sha256:ece488d69baf66919c5bd34b0da00f303e8d40bf7b7243df2842e6007bbb46f3",
+    "arm64": "sha256:8e0c55502fd89fd09bf6daec586e8656c557a83f9d98355c37aa008db2747785"
    },
    "revision_labels": {
-    "amd64": "7b52ddae1fe5b87a3ffffdb35fce4464534f83b9",
-    "arm64": "7b52ddae1fe5b87a3ffffdb35fce4464534f83b9"
+    "amd64": "a5c4f8b5cb465940aea40cc9e142c6e211d9fa3f",
+    "arm64": "a5c4f8b5cb465940aea40cc9e142c6e211d9fa3f"
    },
-   "publication_run": 47306939851,
+   "publication_run": 47331342218,
    "repository_source_labels_verified": true
   },
   {
    "service": "credential",
    "submodule": "credential-service",
    "repository": "mcittkmims/credential-service",
-   "version": "5.0.4",
-   "source_sha": "4d2719da13d0d9df8908456df46cfab26f94056f",
-   "image": "mcittkmims/credential-service@sha256:5ef7b1b978a74a7e9dddfa986f5d31d477b76416ee3df745495062088a260649",
+   "version": "5.0.5",
+   "source_sha": "e8ab417d30498c938c39b3bdb55566f4363970b4",
+   "image": "mcittkmims/credential-service@sha256:4af33d973065aa389e6a361969097ce754f46dab4323bd191a9341cbdf7f9b89",
    "platforms": {
-    "amd64": "sha256:daac33b236910cd06b76612240d24d5c10df8ac71e48368fa99717c68a7e62b5",
-    "arm64": "sha256:08f7b992039cafd41a159e8159d448dde1d38d6b4e1ea9ac0599a371515bcde9"
+    "amd64": "sha256:7378127f5979795c051a7177296e6978327cda98a9bedcce73706aea582db9b5",
+    "arm64": "sha256:854ad3888e5247b2407840538f6d2c2368b3eb1b8725a7fdfdd1cc06705a049e"
    },
    "configs": {
-    "amd64": "sha256:52dee66841af22a57e2be77a7d903597636f64a4a6b70b2fc434e1cc8abaaddf",
-    "arm64": "sha256:bafe8d4f476d83d95adb605ac0f7f5b7ecf48a76361974b42e90485ca27b7f26"
+    "amd64": "sha256:fb91b0803efb2c54e32b90232a491206582fa46bdab0dbe48dafa85f011d03b9",
+    "arm64": "sha256:c8d1fc270b355a22f7fbf2a4e8ec80bf7946d6351860864ad90ac5fc825b5364"
    },
    "revision_labels": {
-    "amd64": "4d2719da13d0d9df8908456df46cfab26f94056f",
-    "arm64": "4d2719da13d0d9df8908456df46cfab26f94056f"
+    "amd64": "e8ab417d30498c938c39b3bdb55566f4363970b4",
+    "arm64": "e8ab417d30498c938c39b3bdb55566f4363970b4"
    },
-   "publication_run": 47306935093,
+   "publication_run": 47331346317,
    "repository_source_labels_verified": true
   },
   {
