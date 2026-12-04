@@ -32,6 +32,9 @@ PASSWORDS = (
     "WAREHOUSE_DB_PASSWORD", "WAREHOUSE_READER_PASSWORD", "PATRONI_SUPERUSER_PASSWORD",
     "PATRONI_STANDBY_PASSWORD", "PATRONI_REST_PASSWORD", "CACHE_PASSWORD",
 )
+MONGO_KEYS = ("mongo-applicant.key", "mongo-credential.key", "mongo-university.key")
+# Settings that --add-missing adds with their default when an existing .env lacks them.
+DEFAULTS = {"TRANSACTION_MODE": "saga"}
 CONTROL_NAMES = ("GATEWAY", "DISCOVERY", "OPERATOR", "APPLICANT", "CREDENTIAL", "UNIVERSITY_RECORD",
                  "SERVER_RULES", "MODERATION", "PLAYER", "SESSION", "DISCORD_DMS", "MESSAGE_BROKER", "PROMETHEUS")
 CALLER_VARIABLES = {
@@ -98,7 +101,7 @@ def prepare(root, gateway_port=8080, dms_port=8009):
                   TRANSACTION_MODE="saga")
     save(root / ".env", env_text(config))
     # The members of a MongoDB replica set share a key. The containers copy it with the owner that mongod requires.
-    for name in ("mongo-applicant.key", "mongo-credential.key", "mongo-university.key"):
+    for name in MONGO_KEYS:
         save(directory / name, base64.b64encode(secrets.token_bytes(750)).decode() + "\n", 0o444)
     # Prometheus runs as an unprivileged user, so it reads the token file like the mounted public keys.
     save(directory / "prometheus-control-token", config["PROMETHEUS_CONTROL_TOKEN"], 0o444)
@@ -155,12 +158,41 @@ def prepare(root, gateway_port=8080, dms_port=8009):
     save(directory / "broker.env", env_text(broker))
 
 
+def add_missing(root):
+    """Add the generated passwords, settings, and replica set keys that an existing configuration lacks.
+
+    Existing values and files stay unchanged. Returns the added names, never their values.
+    """
+    path, directory = root / ".env", root / ".local/stack"
+    if not path.exists() or not directory.is_dir():
+        raise ValueError("No configuration to complete. Run without --add-missing to create one")
+    text = path.read_text()
+    present = {line.split("=", 1)[0].strip() for line in text.splitlines() if "=" in line and not line.lstrip().startswith("#")}
+    values = {name: secrets.token_urlsafe(32) for name in PASSWORDS if name not in present}
+    values.update({name: value for name, value in DEFAULTS.items() if name not in present})
+    os.umask(0o077)
+    if values:
+        with path.open("a") as stream:
+            stream.write(("" if text.endswith("\n") or not text else "\n") + env_text(values))
+    keys = [name for name in MONGO_KEYS if not (directory / name).exists()]
+    for name in keys:
+        save(directory / name, base64.b64encode(secrets.token_bytes(750)).decode() + "\n", 0o444)
+    return sorted(values), keys
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gateway-port", type=int, default=8080)
     parser.add_argument("--dms-port", type=int, default=8009)
+    parser.add_argument("--add-missing", action="store_true",
+                        help="add the passwords, settings, and replica set keys that an existing .env lacks")
     args = parser.parse_args()
     try:
+        if args.add_missing:
+            names, keys = add_missing(ROOT)
+            print("Added to .env: " + (", ".join(names) or "nothing") + ". Added keys: " + (", ".join(keys) or "none")
+                  + ". No credentials were printed.")
+            return
         prepare(ROOT, args.gateway_port, args.dms_port)
     except (ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Development configuration failed: {error}\n")
