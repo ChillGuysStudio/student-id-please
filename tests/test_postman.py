@@ -114,8 +114,17 @@ class GuidedDemoCollectionTests(unittest.TestCase):
         for parameter in ("limit=", "cursor=", "flow=", "state="):
             self.assertTrue(any(parameter in query for query in queries), parameter)
         listing = self.script(administrator[0])
-        for expected in ("hold-shift", "award-shift", "finish-end", "completed", "last_error_kind", "payload"):
+        for expected in ("hold-shift", "award-shift", "finish-end", "completed", "last_error_kind", "payload",
+                         '"protocol"', '"2pc"', '"committed"', '[1, "session", "end-shift", "done"]'):
             self.assertIn(expected, listing)
+        # Pages after the first filter by the final state that the first request found, so both protocols pass.
+        self.assertTrue(all("state={{end_shift_state}}" in item["request"]["url"] for item in administrator[1:3]))
+
+    def test_case_start_accepts_a_pending_or_ready_case(self):
+        start = next(item for item in self.items if item["name"].startswith("33 "))
+        self.assertEqual(route(start["request"]), ("POST", "/api/v1/sessions/{id}/cases"))
+        self.assertEqual(self.statuses(start), {"202"})
+        self.assertIn('data.state === "pending" || (data.state === "ready"', self.script(start))
 
 
 def route(request):

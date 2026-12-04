@@ -16,7 +16,7 @@ The `credential` database belongs to this service even when MongoDB infrastructu
 
 Validation checks document structure, authenticity, and expiry independently of admission policy.
 
-Mocked generation uses the real generator and validator with typed source fixtures. Integrated generation consumes the real initialization event.
+Mocked generation uses the real generator and validator with typed source fixtures. Integrated generation runs the real `initialize-case` and `project-case` steps that the Message Broker sends in the [case transaction](../contracts/transactions.md#case-operations).
 
 Expiry uses the pinned reference time. Template edits do not change documents already selected for a case.
 

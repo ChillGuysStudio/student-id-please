@@ -105,6 +105,7 @@ class SetupTests(unittest.TestCase):
         self.assertGreaterEqual(len(config["BROKER_DB_PASSWORD"]), 43)
         self.assertFalse([name for name in config if "RABBITMQ" in name or name.endswith("_BROKER_PASSWORD")])
         self.assertNotIn("PLAYER_VERSION", config)
+        self.assertEqual(config["TRANSACTION_MODE"], "saga")
         self.assertEqual((self.root / ".env").stat().st_mode & 0o777, 0o600)
         self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
 
@@ -184,6 +185,17 @@ class SetupTests(unittest.TestCase):
             self.assertRegex(compose, rf"\n  {service}:\n    deploy:\n      replicas: 2\n", service)
         self.assertEqual(compose.count("replicas: 2"), 8)
         self.assertIn("GATEWAY_CHAT_WS_URL: ws://localhost:${DMS_PORT:-8009}", compose)
+
+    def test_session_selects_the_transaction_mode_and_postgres_can_prepare(self):
+        compose = (ROOT / "compose.yaml").read_text()
+        session = re.split(r"\n  [a-z0-9-]+:\n", compose.split("\n  session:\n", 1)[1], maxsplit=1)[0]
+        self.assertIn("      TRANSACTION_MODE: ${TRANSACTION_MODE:-saga}\n", session)
+        # Only Session reads the mode. The Broker and every participant serve both protocols.
+        self.assertEqual(len(re.findall(r"^ +TRANSACTION_MODE:", compose, re.MULTILINE)), 1)
+        self.assertIn("\nTRANSACTION_MODE=saga\n", (ROOT / ".env.example").read_text())
+        # Two-phase commit prepares transactions in Session and Player, which PostgreSQL refuses at its default of 0.
+        config = (ROOT / "config/patroni/patroni.yml").read_text()
+        self.assertRegex(config, r"\n        max_prepared_transactions: 100\n")
 
     def test_replicated_databases_have_three_patroni_nodes(self):
         compose = (ROOT / "compose.yaml").read_text()

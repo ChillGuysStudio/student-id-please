@@ -598,6 +598,8 @@ services:
       <<: [*registration, *cache]
       SERVICE_NAME: session
       CONTROL_PLANE_NAME: session
+      # saga or 2pc: the protocol of new end-shift and case-start transactions. docs/contracts/transactions.md defines both.
+      TRANSACTION_MODE: ${TRANSACTION_MODE:-saga}
       CONTROL_PLANE_TOKEN: ${SESSION_CONTROL_TOKEN:?Set SESSION_CONTROL_TOKEN in .env}
       DATABASE_URL: postgresql+psycopg://session:${SESSION_DB_PASSWORD}@/session_db?host=session-db-1,session-db-2,session-db-3&port=5432,5432,5432
       BROKER_GRPC_URL: http://message-broker:50051

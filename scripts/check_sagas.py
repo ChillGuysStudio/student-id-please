@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""Check that ending a shift runs as a saga, survives failures, and compensates.
+"""Check that ending a shift and starting a case run as sagas, survive failures, and compensate.
 
-Runs five cases on the running stack: a normal run, a Player outage that
-delays the saga, a permanent failure that compensates, a Broker restart
-mid-saga, and a repeated step. Each case uses a new shift with three players
-and no cases, and prints the saga from the administrator listing. The check
-stops and starts containers, so run nothing else that does at the same time.
-It prints no credentials. Name cases as arguments to run only those:
-normal, player-outage, compensation, broker-restart, repeated-step.
+Needs Session in TRANSACTION_MODE=saga, the default. Runs eight cases on the
+running stack. Ending a shift: a normal run, a Player outage that delays the
+saga, a permanent failure that compensates, a Broker restart mid-saga, and a
+repeated step. Starting a case: a normal run, a Credential outage that delays
+the saga, and a permanent failure that compensates. Each case uses a new shift
+with three players, and prints the saga from the administrator listing. The
+check stops and starts containers, so run nothing else that does at the same
+time. It prints no credentials. Name cases as arguments to run only those:
+normal, player-outage, compensation, broker-restart, repeated-step, case-normal,
+case-outage, case-compensation.
 """
 import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -22,6 +26,11 @@ seed = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(seed)
 BASE = seed.gateway_url()
 DATABASES = {"session-db": "session_db", "player-db": "player_db"}
+# Where each case service stores its cases: replica set, database, and collection.
+CASE_STORES = {"applicant": ("applicant-mongodb", "applicant", "applicant_cases"),
+               "credential": ("credential-mongodb", "credential", "credential_cases"),
+               "university_record": ("university-mongodb", "university_records", "university_cases")}
+ENTRY = "applicant"
 
 
 def compose(*args, check=True, timeout=120):
@@ -135,23 +144,98 @@ def listing(sid):
     """Return the shift's latest saga from the administrator listing, as one line."""
     saga_id = sql("broker-db", "SELECT saga_id FROM saga_steps WHERE operation = 'award-shift' "
                   f"AND payload->>'session_id' = '{sid}' ORDER BY saga_id")
+    return listed("end-shift", {row[0] for row in saga_id})
+
+
+def listed(flow, wanted):
+    """Return the newest listed saga or transaction of `flow` whose ID is in `wanted`, as one line."""
     # After a Broker restart, requests reach Player again a little later than the saga completes.
     player_ready()
     creds = seed.load_credentials(BASE)
     seed.set_admin(creds["player_id"], "--grant")
     try:
         token = seed.login(BASE, creds)
-        page = ok("listing", 200, "GET", "/api/v1/admin/broker/sagas?limit=20&flow=end-shift", token=token)
+        page = ok("listing", 200, "GET", f"/api/v1/admin/broker/sagas?limit=20&flow={flow}", token=token)
     finally:
         seed.set_admin(creds["player_id"], "--revoke")
-    wanted = {row[0] for row in saga_id}
     items = [item for item in page["items"] if item["saga_id"] in wanted]
     assert items, "the listing does not show the saga"
     item = items[0]
     steps = " ".join(f"{s['operation']}={s['state']}/{s['attempts']}" + (f"+{s['compensation_attempts']}c" if s["compensation_attempts"] else "")
                      for s in item["steps"])
-    cause = item["cause"] and f" cause {item['cause']['kind']}:{item['cause'].get('code')}"
-    return f"{item['state']}: {steps}{cause or ''}"
+    cause = item["cause"] and " cause " + ":".join(filter(None, (item["cause"]["kind"], item["cause"].get("code"))))
+    return f"{item['protocol']} {item['state']}: {steps}{cause or ''}"
+
+
+def mode():
+    """Session's TRANSACTION_MODE, as Compose passes it."""
+    return compose("exec", "-T", "session", "printenv", "TRANSACTION_MODE", check=False).strip() or "saga"
+
+
+def start_case(token, sid, key, entry=ENTRY):
+    return seed.call(BASE, "POST", f"/api/v1/sessions/{sid}/cases", {"entry_service": entry}, token, key)
+
+
+def case_status(token, sid, case_id):
+    status, body = seed.call(BASE, "GET", f"/api/v1/sessions/{sid}/cases/{case_id}/status", token=token)
+    return body.get("state") if status == 200 else body.get("code", f"HTTP {status}")
+
+
+def session_case(case_id):
+    """Session's own state of the case, and the state of its accepted attempt."""
+    rows = sql("session-db", "SELECT c.state, coalesce(a.status, '') FROM cases c LEFT JOIN accepted_attempts a "
+               f"ON a.attempt_id = c.request_id WHERE c.case_id = '{case_id}'")
+    return tuple(rows[0]) if rows else None
+
+
+def case_saga(case_id):
+    """The case flow's saga state and its steps as `service:operation=state`, from broker-db."""
+    rows = sql("broker-db", "SELECT s.saga_id, s.state, st.service, st.operation, st.state FROM sagas s "
+               "JOIN saga_steps st USING (saga_id) WHERE s.saga_id IN (SELECT saga_id FROM saga_steps "
+               f"WHERE payload->>'case_id' = '{case_id}') ORDER BY st.position")
+    if not rows:
+        return None, None, []
+    return rows[0][0], rows[0][1], [f"{service}:{operation}={step}" for _, _, service, operation, step in rows]
+
+
+def stored(case_id):
+    """The state of the case in each case service's MongoDB, or None where the service has no document."""
+    found = {}
+    for service, (replica_set, database, collection) in CASE_STORES.items():
+        # Applicant and Credential key a case by its ID as a string, University Record by the UUID.
+        script = ("db.getMongo().setReadPref('primaryPreferred'); const d = db.getSiblingDB('%s').%s.findOne("
+                  "{_id: {$in: ['%s', UUID('%s')]}}, {state: 1}); print(JSON.stringify(d ? String(d.state) : null))"
+                  % (database, collection, case_id, case_id))
+        for node in (f"{replica_set}-{n}" for n in (1, 2, 3)):
+            result = subprocess.run(["docker", "compose", "exec", "-T", node, "sh", "-c",
+                                     'mongosh --quiet -u "$MONGO_ADMIN_USERNAME" -p "$MONGO_ADMIN_PASSWORD" '
+                                     "--authenticationDatabase admin --host 127.0.0.1 --file /dev/stdin"],
+                                    cwd=ROOT, input=script, capture_output=True, text=True, timeout=60)
+            if result.returncode == 0 and result.stdout.strip():
+                value = json.loads(result.stdout.strip().splitlines()[-1])
+                found[service] = value and value.upper()
+                break
+        else:
+            raise RuntimeError(f"{replica_set} did not answer")
+    return found
+
+
+def service_ready(service):
+    """Wait until every container of `service` is running and healthy again."""
+    def healthy():
+        rows = [json.loads(line) for line in compose("ps", "--format", "json", service).splitlines() if line.strip()]
+        return rows and all(row.get("State") == "running" and row.get("Health") in ("", "healthy") for row in rows)
+    until(service + " healthy", healthy, 180)
+
+
+def opened(token, sid):
+    """Start another case with a new key once the case services answer again, and wait until it is ready."""
+    def started():
+        status, body = start_case(token, sid, str(uuid.uuid4()))
+        return body if status == 202 else None
+    case_id = until("a new case start", started, 120)["case_id"]
+    until("the new case ready", lambda: case_status(token, sid, case_id) == "ready")
+    return case_id
 
 
 def paused(containers):
@@ -256,10 +340,85 @@ def repeated_step():
     return f"the award was sent {attempts} times and applied once: 3 award rows. Listing: " + listing(sid)
 
 
+CASE_STEPS = ["session:hold-case", "applicant:initialize-case", "credential:project-case",
+              "university_record:project-case", "session:open-case"]
+READY = {"applicant": "READY", "credential": "READY", "university_record": "READY"}
+NOWHERE = {"applicant": None, "credential": None, "university_record": None}
+
+
+def case_normal():
+    token, sid = shift()
+    key = str(uuid.uuid4())
+    status, body = start_case(token, sid, key)
+    assert status == 202 and body["state"] in ("pending", "ready"), f"start: HTTP {status} {body.get('code', '')}"
+    case_id = body["case_id"]
+    until("case ready", lambda: case_status(token, sid, case_id) == "ready")
+    saga_id, final, steps = case_saga(case_id)
+    assert (final, steps) == ("completed", [step + "=done" for step in CASE_STEPS]), (final, steps)
+    assert stored(case_id) == READY, stored(case_id)
+    again = start_case(token, sid, key)
+    assert again[0] == 202 and again[1]["case_id"] == case_id, f"retry: HTTP {again[0]}"
+    return (f"202 {body['state']}, then ready in all three case services; the retry returned the same case. "
+            "Listing: " + listed("initialize-case-applicant", {saga_id}))
+
+
+def case_outage():
+    token, sid = shift()
+    compose("stop", "credential")
+    try:
+        status, body = start_case(token, sid, str(uuid.uuid4()))
+        case_id = body.get("case_id")
+        during = case_saga(case_id)[1:] if case_id else None
+        session = session_case(case_id) if case_id else None
+    finally:
+        compose("start", "credential")
+    assert status == 202 and body["state"] == "pending", f"start: HTTP {status} {body.get('state', body.get('code'))}"
+    assert during[0] == "running" and "credential:project-case=pending" in during[1], during
+    assert session[0] == "pending", session
+    service_ready("credential")
+    until("case ready", lambda: case_status(token, sid, case_id) == "ready", 180)
+    saga_id, final, steps = case_saga(case_id)
+    assert final == "completed" and stored(case_id) == READY, (final, stored(case_id))
+    return ("202 pending while Credential was stopped, then ready in all three case services. "
+            "Listing: " + listed("initialize-case-applicant", {saga_id}))
+
+
+def case_compensation():
+    token, sid = shift()
+    containers = compose("ps", "-q", "credential").split()
+    paused(containers)
+    try:
+        key = str(uuid.uuid4())
+        status, body = start_case(token, sid, key)
+        case_id = body.get("case_id")
+        assert status == 202 and case_id, f"start: HTTP {status} {body.get('code', '')}"
+        until("Applicant's initialize-case", lambda: "applicant:initialize-case=done" in case_saga(case_id)[2], 30)
+        # A failed accepted attempt allows no further case effects, so Credential's project-case is refused for good.
+        sql("session-db", "UPDATE accepted_attempts SET status = 'failed' WHERE attempt_id = "
+            f"(SELECT request_id FROM cases WHERE case_id = '{case_id}') RETURNING attempt_id")
+    finally:
+        unpaused(containers)
+    until("compensation", lambda: case_saga(case_id)[1] == "compensated", 120)
+    saga_id, _, steps = case_saga(case_id)
+    assert "applicant:initialize-case=compensated" in steps and "session:hold-case=compensated" in steps, steps
+    assert session_case(case_id)[0] == "failed", session_case(case_id)
+    assert stored(case_id) == NOWHERE, stored(case_id)
+    assert case_status(token, sid, case_id) == "CASE_INITIALIZATION_FAILED"
+    again = start_case(token, sid, key)
+    assert (again[0], again[1].get("code")) == (409, "CASE_INITIALIZATION_FAILED"), f"retry: HTTP {again[0]}"
+    opened(token, sid)
+    return ("Credential refused project-case for good, the saga compensated, no case service keeps the case, "
+            "the retry returned 409 CASE_INITIALIZATION_FAILED, and a new case started in the free slot. "
+            "Listing: " + listed("initialize-case-applicant", {saga_id}))
+
+
 CASES = {"normal": ("normal run", normal), "player-outage": ("Player outage delays the saga", player_outage),
          "compensation": ("permanent failure compensates", compensation),
          "broker-restart": ("Broker restart mid-saga", broker_restart),
-         "repeated-step": ("repeated step", repeated_step)}
+         "repeated-step": ("repeated step", repeated_step),
+         "case-normal": ("case start, normal run", case_normal),
+         "case-outage": ("case start, Credential outage delays the saga", case_outage),
+         "case-compensation": ("case start, permanent failure compensates", case_compensation)}
 
 
 def main(names):
@@ -267,6 +426,8 @@ def main(names):
     unknown = set(names) - set(CASES)
     if unknown:
         sys.exit("unknown case: " + ", ".join(sorted(unknown)) + ". Cases: " + ", ".join(CASES))
+    if mode() != "saga":
+        sys.exit(f"Session runs TRANSACTION_MODE={mode()}. Run this check with saga, or run check_transactions.py.")
     results = [case(*CASES[name]) for name in names or CASES]
     sys.exit(0 if all(results) else 1)
 

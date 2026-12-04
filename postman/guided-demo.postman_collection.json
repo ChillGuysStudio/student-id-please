@@ -2,7 +2,7 @@
   "info": {
     "name": "Guided Gateway and concurrency demo",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "A numbered real-user demonstration through the public Gateway, followed by a controlled 100-slot overload and recovery, a complete one-case shift, the account, friendship and team lifecycle, and the shift's saga in the administrator saga listing. Run requests manually in order, using the separate environment template. This collection does not assert WebSocket frame delivery."
+    "description": "A numbered real-user demonstration through the public Gateway, followed by a controlled 100-slot overload and recovery, a complete one-case shift, the account, friendship and team lifecycle, and the shift's saga or two-phase transaction in the administrator transaction listing. Run requests manually in order, using the separate environment template. This collection does not assert WebSocket frame delivery."
   },
   "event": [
     {
@@ -1459,7 +1459,7 @@
               }
             ],
             "url": "{{gateway_url}}/api/v1/sessions/{{session_id}}/cases",
-            "description": "Send to the public Gateway. Run the preceding numbered requests first. The test checks the actual response and retains only resource IDs in the Postman environment.",
+            "description": "Send to the public Gateway. Session starts the case transaction in the protocol that TRANSACTION_MODE selects. The response is 202 with the case ready when the transaction finished within the request, as two-phase commit always does, or pending while the saga still runs. Request 34 waits for ready. The test retains only resource IDs in the Postman environment.",
             "body": {
               "mode": "raw",
               "raw": "{\"entry_service\": \"applicant\"}",
@@ -1484,7 +1484,7 @@
                   "if (!data || pm.response.code !== 202) { throw new Error(\"Unexpected response; sensitive body withheld\"); }",
                   "pm.test(\"Canonical case_id\", () => pm.expect(typeof data.case_id === \"string\" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(data.case_id)).to.equal(true));",
                   "pm.environment.set(\"case_id\", data.case_id);",
-                  "pm.test(\"Case is accepted for asynchronous initialization\", () => pm.expect(data.session_id === pm.environment.get(\"session_id\") && data.state === \"pending\" && Array.isArray(data.ready_services)).to.equal(true));",
+                  "pm.test(\"Case is ready, or pending while its transaction runs\", () => pm.expect(data.session_id === pm.environment.get(\"session_id\") && Array.isArray(data.ready_services) && (data.state === \"pending\" || (data.state === \"ready\" && JSON.stringify([...data.ready_services].sort()) === JSON.stringify([\"applicant\", \"credential\", \"university_record\"])))).to.equal(true));",
                   "})();"
                 ]
               }
@@ -1730,7 +1730,7 @@
               }
             ],
             "url": "{{gateway_url}}/api/v1/sessions/{{session_id}}/end",
-            "description": "Send to the public Gateway. Ending the shift runs the end-shift saga: Session holds the shift, Player awards the XP, and Session ends the shift. A completed saga returns 200 in ended; a saga that is still running returns 202 in ending, and request 40 waits for ended.",
+            "description": "Send to the public Gateway. Ending the shift runs the end-shift transaction in the protocol that TRANSACTION_MODE selects. As a saga, Session holds the shift, Player awards the XP, and Session ends the shift: a completed saga returns 200 in ended, and a saga that is still running returns 202 in ending. With two-phase commit, Session and Player commit together, and the end returns 200 in ended. Request 40 waits for ended.",
             "body": {
               "mode": "raw",
               "raw": "{}",
@@ -2842,7 +2842,7 @@
       ]
     },
     {
-      "name": "G. Administrator log download, Broker topics, dead letters, and sagas \u2014 68\u201375",
+      "name": "G. Administrator log download, Broker topics, dead letters, and transactions \u2014 68\u201375",
       "item": [
         {
           "name": "68 \u2014 Log download without bearer",
@@ -3027,7 +3027,7 @@
             "method": "GET",
             "header": [],
             "url": "{{gateway_url}}/api/v1/admin/broker/sagas",
-            "description": "Send to the public Gateway. Only administrators can list sagas; folder H lists them as an administrator, and docs/demonstration.md shows the administrator request with curl."
+            "description": "Send to the public Gateway. Only administrators can list sagas and two-phase transactions; folder H lists them as an administrator, and docs/demonstration.md shows the administrator request with curl."
           },
           "event": [
             {
@@ -3059,7 +3059,7 @@
               }
             ],
             "url": "{{gateway_url}}/api/v1/admin/broker/sagas",
-            "description": "Send to the public Gateway. Only administrators can list sagas; folder H lists them as an administrator, and docs/demonstration.md shows the administrator request with curl."
+            "description": "Send to the public Gateway. Only administrators can list sagas and two-phase transactions; folder H lists them as an administrator, and docs/demonstration.md shows the administrator request with curl."
           },
           "event": [
             {
@@ -3083,7 +3083,7 @@
       ]
     },
     {
-      "name": "H. Saga check as an administrator \u2014 76\u201384",
+      "name": "H. Transaction listing as an administrator \u2014 76\u201384",
       "item": [
         {
           "name": "76 \u2014 Log in player 2 as an administrator",
@@ -3132,7 +3132,7 @@
           ]
         },
         {
-          "name": "77 \u2014 Administrator sees the shift's saga completed",
+          "name": "77 \u2014 Administrator sees the shift's transaction finished",
           "request": {
             "method": "GET",
             "header": [
@@ -3142,7 +3142,7 @@
               }
             ],
             "url": "{{gateway_url}}/api/v1/admin/broker/sagas?limit=20&flow=end-shift",
-            "description": "Send to the public Gateway as an administrator. Grant player 2 administrator access first, as GUIDED-DEMO.md describes. The listing holds no session or player ID, so the test finds the shift's saga by its start time, between request 39 and request 40. A Newman or Collection Runner run repeats this request about once per second until that saga is completed."
+            "description": "Send to the public Gateway as an administrator. Grant player 2 administrator access first, as GUIDED-DEMO.md describes. The listing holds no session or player ID, so the test finds the shift's item by its start time, between request 39 and request 40. A Newman or Collection Runner run repeats this request about once per second until that item is a completed saga or a committed two-phase transaction. The test keeps the item's final state for requests 78 and 79."
           },
           "event": [
             {
@@ -3160,17 +3160,22 @@
                 "type": "text/javascript",
                 "exec": [
                   "(() => {",
-                  "const ITEM = [\"saga_id\", \"flow\", \"initiator\", \"state\", \"cause\", \"created_at\", \"deadline\", \"updated_at\", \"finished_at\", \"steps\"];",
+                  "const ITEM = [\"saga_id\", \"protocol\", \"flow\", \"initiator\", \"state\", \"cause\", \"created_at\", \"deadline\", \"updated_at\", \"finished_at\", \"steps\"];",
                   "const STEP = [\"position\", \"service\", \"operation\", \"state\", \"attempts\", \"compensation_attempts\", \"last_status\", \"last_error_kind\"];",
+                  "const PROTOCOLS = {",
+                  "  saga: {states: [\"running\", \"compensating\", \"completed\", \"compensated\"], steps: [\"pending\", \"done\", \"failed\", \"compensated\", \"skipped\"], finished: \"completed\", endShift: [[1, \"session\", \"hold-shift\", \"done\"], [2, \"player\", \"award-shift\", \"done\"], [3, \"session\", \"finish-end\", \"done\"]]},",
+                  "  \"2pc\": {states: [\"preparing\", \"committing\", \"aborting\", \"committed\", \"aborted\"], steps: [\"pending\", \"prepared\", \"read_only\", \"rejected\", \"failed\", \"done\"], finished: \"committed\", endShift: [[1, \"session\", \"end-shift\", \"done\"], [2, \"player\", \"award-shift\", \"done\"]]}",
+                  "};",
+                  "const known = item => !!item && [\"saga\", \"2pc\"].includes(item.protocol);",
                   "const same = (object, keys) => !!object && typeof object === \"object\" && JSON.stringify(Object.keys(object).sort()) === JSON.stringify([...keys].sort());",
-                  "const shaped = item => same(item, ITEM) && typeof item.saga_id === \"string\" && Array.isArray(item.steps) && item.steps.length > 0 && item.steps.every(step => same(step, STEP) && Number.isInteger(step.position) && Number.isInteger(step.attempts) && Number.isInteger(step.compensation_attempts));",
+                  "const shaped = item => same(item, ITEM) && typeof item.saga_id === \"string\" && known(item) && PROTOCOLS[item.protocol].states.includes(item.state) && Array.isArray(item.steps) && item.steps.length > 0 && item.steps.every(step => same(step, STEP) && Number.isInteger(step.position) && Number.isInteger(step.attempts) && Number.isInteger(step.compensation_attempts) && PROTOCOLS[item.protocol].steps.includes(step.state));",
                   "const page = data => !!data && Array.isArray(data.items) && (data.next_cursor === null || (typeof data.next_cursor === \"string\" && data.next_cursor.length > 0));",
                   "let data;",
                   "try { data = pm.response.json(); } catch (_) { data = null; }",
                   "const from = Date.parse(pm.environment.get(\"end_started_at\")) - 5000;",
                   "const to = Date.parse(pm.environment.get(\"end_finished_at\")) + 5000;",
                   "const ours = page(data) ? data.items.filter(item => item.flow === \"end-shift\" && Date.parse(item.created_at) >= from && Date.parse(item.created_at) <= to) : [];",
-                  "const done = ours.find(item => item.state === \"completed\");",
+                  "const done = ours.find(item => known(item) && item.state === PROTOCOLS[item.protocol].finished);",
                   "const attempt = Number(pm.environment.get(\"poll_attempt\") || 0);",
                   "if (pm.response.code === 200 && !done && attempt < 30) {",
                   "  pm.environment.set(\"poll_attempt\", attempt + 1);",
@@ -3180,13 +3185,14 @@
                   "pm.environment.unset(\"poll_attempt\");",
                   "pm.test(\"HTTP status is expected\", () => pm.expect(pm.response.code).to.equal(200));",
                   "if (!data || pm.response.code !== 200) { throw new Error(\"Unexpected response; sensitive body withheld\"); }",
-                  "pm.test(\"Response is a saga page\", () => pm.expect(page(data) && data.items.length <= 20).to.equal(true));",
-                  "pm.test(\"Every saga lists only its documented fields\", () => pm.expect(data.items.every(item => shaped(item) && item.flow === \"end-shift\")).to.equal(true));",
+                  "pm.test(\"Response is a transaction page\", () => pm.expect(page(data) && data.items.length <= 20).to.equal(true));",
+                  "pm.test(\"Every item lists only its documented fields and states\", () => pm.expect(data.items.every(item => shaped(item) && item.flow === \"end-shift\")).to.equal(true));",
                   "const text = pm.response.text();",
                   "pm.test(\"No payload, player ID or session ID appears\", () => pm.expect([\"player0\", \"player1\", \"player2\", \"session_id\"].every(key => !text.includes(pm.environment.get(key))) && !/payload|participant/.test(text)).to.equal(true));",
-                  "pm.test(\"The shift's saga is listed\", () => pm.expect(ours.length).to.be.above(0));",
-                  "pm.test(\"The shift's saga completed\", () => pm.expect(!!done && done.initiator === \"session\" && done.cause === null && typeof done.finished_at === \"string\").to.equal(true));",
-                  "pm.test(\"Each step is done, in order\", () => pm.expect(!!done && JSON.stringify(done.steps.map(step => [step.position, step.service, step.operation, step.state])) === JSON.stringify([[1, \"session\", \"hold-shift\", \"done\"], [2, \"player\", \"award-shift\", \"done\"], [3, \"session\", \"finish-end\", \"done\"]])).to.equal(true));",
+                  "pm.test(\"The shift's transaction is listed\", () => pm.expect(ours.length).to.be.above(0));",
+                  "pm.test(\"The shift's saga completed, or its two-phase transaction committed\", () => pm.expect(!!done && done.initiator === \"session\" && done.cause === null && typeof done.finished_at === \"string\").to.equal(true));",
+                  "pm.test(\"Each step of the protocol is done, in order\", () => pm.expect(!!done && JSON.stringify(done.steps.map(step => [step.position, step.service, step.operation, step.state])) === JSON.stringify(PROTOCOLS[done.protocol].endShift)).to.equal(true));",
+                  "pm.environment.set(\"end_shift_state\", done ? done.state : \"\");",
                   "})();"
                 ]
               }
@@ -3194,7 +3200,7 @@
           ]
         },
         {
-          "name": "78 \u2014 Filter completed sagas one per page",
+          "name": "78 \u2014 Filter finished end-shift items one per page",
           "request": {
             "method": "GET",
             "header": [
@@ -3203,8 +3209,8 @@
                 "value": "Bearer {{admin_token}}"
               }
             ],
-            "url": "{{gateway_url}}/api/v1/admin/broker/sagas?flow=end-shift&state=completed&limit=1",
-            "description": "Send to the public Gateway as an administrator. Grant player 2 administrator access first, as GUIDED-DEMO.md describes. The test keeps the next cursor for the following request."
+            "url": "{{gateway_url}}/api/v1/admin/broker/sagas?flow=end-shift&state={{end_shift_state}}&limit=1",
+            "description": "Send to the public Gateway as an administrator. Grant player 2 administrator access first, as GUIDED-DEMO.md describes. The state filter is the final state that request 77 found: completed for a saga, committed for two-phase commit. The test keeps the next cursor for the following request."
           },
           "event": [
             {
@@ -3213,17 +3219,22 @@
                 "type": "text/javascript",
                 "exec": [
                   "(() => {",
-                  "const ITEM = [\"saga_id\", \"flow\", \"initiator\", \"state\", \"cause\", \"created_at\", \"deadline\", \"updated_at\", \"finished_at\", \"steps\"];",
+                  "const ITEM = [\"saga_id\", \"protocol\", \"flow\", \"initiator\", \"state\", \"cause\", \"created_at\", \"deadline\", \"updated_at\", \"finished_at\", \"steps\"];",
                   "const STEP = [\"position\", \"service\", \"operation\", \"state\", \"attempts\", \"compensation_attempts\", \"last_status\", \"last_error_kind\"];",
+                  "const PROTOCOLS = {",
+                  "  saga: {states: [\"running\", \"compensating\", \"completed\", \"compensated\"], steps: [\"pending\", \"done\", \"failed\", \"compensated\", \"skipped\"], finished: \"completed\", endShift: [[1, \"session\", \"hold-shift\", \"done\"], [2, \"player\", \"award-shift\", \"done\"], [3, \"session\", \"finish-end\", \"done\"]]},",
+                  "  \"2pc\": {states: [\"preparing\", \"committing\", \"aborting\", \"committed\", \"aborted\"], steps: [\"pending\", \"prepared\", \"read_only\", \"rejected\", \"failed\", \"done\"], finished: \"committed\", endShift: [[1, \"session\", \"end-shift\", \"done\"], [2, \"player\", \"award-shift\", \"done\"]]}",
+                  "};",
+                  "const known = item => !!item && [\"saga\", \"2pc\"].includes(item.protocol);",
                   "const same = (object, keys) => !!object && typeof object === \"object\" && JSON.stringify(Object.keys(object).sort()) === JSON.stringify([...keys].sort());",
-                  "const shaped = item => same(item, ITEM) && typeof item.saga_id === \"string\" && Array.isArray(item.steps) && item.steps.length > 0 && item.steps.every(step => same(step, STEP) && Number.isInteger(step.position) && Number.isInteger(step.attempts) && Number.isInteger(step.compensation_attempts));",
+                  "const shaped = item => same(item, ITEM) && typeof item.saga_id === \"string\" && known(item) && PROTOCOLS[item.protocol].states.includes(item.state) && Array.isArray(item.steps) && item.steps.length > 0 && item.steps.every(step => same(step, STEP) && Number.isInteger(step.position) && Number.isInteger(step.attempts) && Number.isInteger(step.compensation_attempts) && PROTOCOLS[item.protocol].steps.includes(step.state));",
                   "const page = data => !!data && Array.isArray(data.items) && (data.next_cursor === null || (typeof data.next_cursor === \"string\" && data.next_cursor.length > 0));",
                   "pm.test(\"HTTP status is expected\", () => pm.expect(pm.response.code).to.equal(200));",
                   "let data;",
                   "try { data = pm.response.json(); } catch (_) { data = null; }",
                   "if (!data || pm.response.code !== 200) { throw new Error(\"Unexpected response; sensitive body withheld\"); }",
-                  "pm.test(\"Response is a saga page\", () => pm.expect(page(data)).to.equal(true));",
-                  "pm.test(\"The page holds one completed end-shift saga\", () => pm.expect(data.items.length === 1 && shaped(data.items[0]) && data.items[0].flow === \"end-shift\" && data.items[0].state === \"completed\").to.equal(true));",
+                  "pm.test(\"Response is a transaction page\", () => pm.expect(page(data)).to.equal(true));",
+                  "pm.test(\"The page holds one finished end-shift item\", () => pm.expect(data.items.length === 1 && shaped(data.items[0]) && data.items[0].flow === \"end-shift\" && data.items[0].state === pm.environment.get(\"end_shift_state\")).to.equal(true));",
                   "pm.environment.set(\"saga_cursor\", data.next_cursor || \"\");",
                   "pm.environment.set(\"saga_first\", data.items.length ? data.items[0].saga_id : \"\");",
                   "pm.environment.set(\"saga_first_at\", data.items.length ? data.items[0].created_at : \"\");",
@@ -3234,7 +3245,7 @@
           ]
         },
         {
-          "name": "79 \u2014 Next page continues with older sagas",
+          "name": "79 \u2014 Next page continues with older items",
           "request": {
             "method": "GET",
             "header": [
@@ -3243,7 +3254,7 @@
                 "value": "Bearer {{admin_token}}"
               }
             ],
-            "url": "{{gateway_url}}/api/v1/admin/broker/sagas?flow=end-shift&state=completed&limit=1&cursor={{saga_cursor}}",
+            "url": "{{gateway_url}}/api/v1/admin/broker/sagas?flow=end-shift&state={{end_shift_state}}&limit=1&cursor={{saga_cursor}}",
             "description": "Send to the public Gateway as an administrator. Grant player 2 administrator access first, as GUIDED-DEMO.md describes. A run skips this request when the previous page was the last one."
           },
           "event": [
@@ -3262,17 +3273,22 @@
                 "type": "text/javascript",
                 "exec": [
                   "(() => {",
-                  "const ITEM = [\"saga_id\", \"flow\", \"initiator\", \"state\", \"cause\", \"created_at\", \"deadline\", \"updated_at\", \"finished_at\", \"steps\"];",
+                  "const ITEM = [\"saga_id\", \"protocol\", \"flow\", \"initiator\", \"state\", \"cause\", \"created_at\", \"deadline\", \"updated_at\", \"finished_at\", \"steps\"];",
                   "const STEP = [\"position\", \"service\", \"operation\", \"state\", \"attempts\", \"compensation_attempts\", \"last_status\", \"last_error_kind\"];",
+                  "const PROTOCOLS = {",
+                  "  saga: {states: [\"running\", \"compensating\", \"completed\", \"compensated\"], steps: [\"pending\", \"done\", \"failed\", \"compensated\", \"skipped\"], finished: \"completed\", endShift: [[1, \"session\", \"hold-shift\", \"done\"], [2, \"player\", \"award-shift\", \"done\"], [3, \"session\", \"finish-end\", \"done\"]]},",
+                  "  \"2pc\": {states: [\"preparing\", \"committing\", \"aborting\", \"committed\", \"aborted\"], steps: [\"pending\", \"prepared\", \"read_only\", \"rejected\", \"failed\", \"done\"], finished: \"committed\", endShift: [[1, \"session\", \"end-shift\", \"done\"], [2, \"player\", \"award-shift\", \"done\"]]}",
+                  "};",
+                  "const known = item => !!item && [\"saga\", \"2pc\"].includes(item.protocol);",
                   "const same = (object, keys) => !!object && typeof object === \"object\" && JSON.stringify(Object.keys(object).sort()) === JSON.stringify([...keys].sort());",
-                  "const shaped = item => same(item, ITEM) && typeof item.saga_id === \"string\" && Array.isArray(item.steps) && item.steps.length > 0 && item.steps.every(step => same(step, STEP) && Number.isInteger(step.position) && Number.isInteger(step.attempts) && Number.isInteger(step.compensation_attempts));",
+                  "const shaped = item => same(item, ITEM) && typeof item.saga_id === \"string\" && known(item) && PROTOCOLS[item.protocol].states.includes(item.state) && Array.isArray(item.steps) && item.steps.length > 0 && item.steps.every(step => same(step, STEP) && Number.isInteger(step.position) && Number.isInteger(step.attempts) && Number.isInteger(step.compensation_attempts) && PROTOCOLS[item.protocol].steps.includes(step.state));",
                   "const page = data => !!data && Array.isArray(data.items) && (data.next_cursor === null || (typeof data.next_cursor === \"string\" && data.next_cursor.length > 0));",
                   "pm.test(\"HTTP status is expected\", () => pm.expect(pm.response.code).to.equal(200));",
                   "let data;",
                   "try { data = pm.response.json(); } catch (_) { data = null; }",
                   "if (!data || pm.response.code !== 200) { throw new Error(\"Unexpected response; sensitive body withheld\"); }",
-                  "pm.test(\"Response is a saga page\", () => pm.expect(page(data)).to.equal(true));",
-                  "pm.test(\"The next page holds an older completed saga\", () => pm.expect(data.items.length === 1 && shaped(data.items[0]) && data.items[0].state === \"completed\" && data.items[0].saga_id !== pm.environment.get(\"saga_first\") && Date.parse(data.items[0].created_at) <= Date.parse(pm.environment.get(\"saga_first_at\"))).to.equal(true));",
+                  "pm.test(\"Response is a transaction page\", () => pm.expect(page(data)).to.equal(true));",
+                  "pm.test(\"The next page holds an older finished item\", () => pm.expect(data.items.length === 1 && shaped(data.items[0]) && data.items[0].state === pm.environment.get(\"end_shift_state\") && data.items[0].saga_id !== pm.environment.get(\"saga_first\") && Date.parse(data.items[0].created_at) <= Date.parse(pm.environment.get(\"saga_first_at\"))).to.equal(true));",
                   "})();"
                 ]
               }
