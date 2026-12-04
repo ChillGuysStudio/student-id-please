@@ -88,6 +88,8 @@ Discord DMs lists the Sentinels in `REDIS_SENTINELS` and asks them for the prima
 
 Redis replication is asynchronous. A ticket written in the last moment before a primary is killed can be lost, and the client then requests a new one.
 
+A Sentinel enters TILT mode for 30 seconds when its clock jumps backwards or it pauses for more than 2 seconds, and in TILT it promotes no replica. On a host whose clock steps back, for example when two time services adjust it, a failover then waits until TILT ends. `redis-cli -p 26379 info sentinel` in a Sentinel container shows `sentinel_tilt:1` while TILT lasts.
+
 ## Migrations, health, and registration
 
 - Schema migrations use the same connection settings, so they run on the primary. Replicas of one service start together, so a migration holds its existing lock.
