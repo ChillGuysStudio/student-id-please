@@ -10,7 +10,7 @@ Source code is in the [private repository](https://github.com/Tirppy/student-id-
 
 ## Dependencies
 
-The service needs PostgreSQL, a persistent RSA signing key, and progression event consumers.
+The service needs PostgreSQL, a persistent RSA signing key, progression event consumers, and the Message Broker, which sends the `award-shift` step of the end-shift [transaction](../contracts/transactions.md).
 
 Player issues the access tokens that peer services verify. The public key endpoint is `/.well-known/jwks.json`.
 

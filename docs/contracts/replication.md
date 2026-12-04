@@ -71,7 +71,7 @@ Members of one set share a keyfile from a generated secret in `.local/stack`. A 
 
 ## Chat Redis
 
-Discord DMs keeps its single-use chat tickets in Redis and sends each committed message to the other replicas over Redis Pub/Sub. PostgreSQL stores every message first, so Redis holds no only copy. A ticket lives 30 seconds.
+Discord DMs keeps its single-use chat tickets in Redis and sends each committed message to the other replicas over Redis Pub/Sub. PostgreSQL stores every message first, so Redis holds no sole copy. A ticket lives 30 seconds.
 
 `redis-1` to `redis-3` are one primary and two replicas. Three Sentinels, `redis-sentinel-1` to `redis-sentinel-3`, watch the primary under the name `dms`. When the primary does not answer for 2 seconds and two Sentinels agree, they promote a replica and point the other servers at it.
 

@@ -40,7 +40,7 @@ Friendship = {friendship_id: Id, requester_id: Id, recipient_id: Id,
 
 The event endpoint receives [push delivery](queues.md#push-delivery) from the Message Broker. The authenticated producer must match the event type. A duplicate returns `200` with `applied: false`.
 
-The Player Service does not accept client commands that change XP. Each participant receives `max(0, score)` XP when a shift ends, as a step of the end-shift [saga](transactions.md). A compensated saga reverses the award with a `shift_reversal` ledger entry. Disciplinary deductions arrive as events. The service stores shift awards and separate disciplinary `xp_penalty` deductions in a progression ledger. Total XP is `max(0, sum(awards) - sum(deductions))`.
+The Player Service does not accept client commands that change XP. Each participant receives `max(0, score)` XP when a shift ends, as a step of the end-shift [transaction](transactions.md), a saga or two-phase commit. A compensated saga reverses the award with a `shift_reversal` ledger entry. Disciplinary deductions arrive as events. The service stores shift awards and separate disciplinary `xp_penalty` deductions in a progression ledger. Total XP is `max(0, sum(awards) - sum(deductions))`.
 
 The service recalculates XP from the ledger so event delivery order cannot change the result. A player's level is `1 + floor(xp / 100)`. The final shift score already includes decision penalties, so the Player Service does not deduct them again.
 
@@ -77,7 +77,7 @@ SessionContext = {session: Session, player: Participant}
 
 The event endpoint receives [push delivery](queues.md#push-delivery) from the Message Broker and applies the inbox and business-ID checks.
 
-A shift starts with one Moderator and at least two Junior Moderators. The Server Moderation Session Service serializes commands that start a case or end the shift. For each case, it calls one of the three internal initializer endpoints with a stored idempotency key and verified Moderator context. If the response is lost, it retries the same service with the same key. It does not send the retry to another initializer.
+A shift starts with one Moderator and at least two Junior Moderators. The Server Moderation Session Service serializes commands that start a case or end the shift. For each case, it starts the [case transaction](transactions.md#start-a-case) of the selected initializer, `initialize-case-<entry>`, and stores the saga or transaction ID under the request's idempotency key. A retry with the same key resumes or joins that transaction. It never moves a case to another initializer.
 
 Initialization metadata fixes the scenario and seed, including when the request specifies `random`. Each case service initializes its own records. Any of the three case services can receive the initial request, as Topic 3 requires.
 
@@ -330,7 +330,7 @@ Discipline = {disciplinary_action_id: Id, player_id: Id, reason: string,
 
 Before a new decision, Moderation verifies Session context and calls Session's case-status endpoint with the initiating Moderator's bearer token. Session answers from its own case state, which the [case transaction](transactions.md#case-operations) sets to `ready` after all three case services stored their records. A pending result returns `409 CASE_NOT_READY` to the player with `Retry-After: 1`; Moderation does not evaluate or save a decision.
 
-After aggregate readiness, Moderation reads the complete Applicant, Credential, and University evidence. Every read must succeed. A pending response prevents scoring; an unavailable dependency returns `503`. Successful empty bundles describe completed evidence, not missing projections.
+Once Session reports the case `ready`, Moderation reads the complete Applicant, Credential, and University evidence. Every read must succeed. A pending response prevents scoring; an unavailable dependency returns `503`. Successful empty bundles describe completed evidence, not missing projections.
 
 Moderation takes the actual `subject_id` from University's internal response and uses it for existing bans and history. It supplies required `subject_id`, including null, and uses `Session.started_at` as `PolicyInput.reference_at`. It excludes generator metadata and player-supplied expected results. The full returned `PolicyResult`, including `reasons`, is stored with the immutable decision.
 
@@ -386,13 +386,17 @@ Gateway serves these read-only administrator views of the Message Broker. Gatewa
 
 ```text
 SagaPage = {items: SagaSummary[], next_cursor: string | null}
-SagaSummary = {saga_id: Id, flow: string, initiator: string,
-               state: "running" | "compensating" | "completed" | "compensated",
+SagaSummary = {saga_id: Id, protocol: "saga" | "2pc", flow: string, initiator: string,
+               state: "running" | "compensating" | "completed" | "compensated"
+                    | "preparing" | "committing" | "aborting" | "committed" | "aborted",
                cause: SagaCause | null, created_at: Time, deadline: Time, updated_at: Time,
                finished_at: Time | null, steps: SagaStep[]}
-SagaCause = {operation: string, kind: "rejected" | "attempts" | "deadline", code: string | null}
+SagaCause = {operation: string | null,
+             kind: "rejected" | "attempts" | "deadline" | "busy" | "timeout" | "unavailable",
+             code: string | null}
 SagaStep = {position: Int, service: string, operation: string,
-            state: "pending" | "done" | "failed" | "compensated" | "skipped",
+            state: "pending" | "done" | "failed" | "compensated" | "skipped"
+                 | "prepared" | "read_only" | "rejected",
             attempts: Int, compensation_attempts: Int, last_status: Int | null, last_error_kind: string}
 ```
 
@@ -402,6 +406,6 @@ SagaStep = {position: Int, service: string, operation: string,
 | `GET /api/v1/admin/broker/dead-letters` | Global admin | Optional query `limit`, `cursor`, `topic`, `subscriber` | `200` page of dead letters, as the [dead-letter listing](dead-letters.md#dead-letter-listing) defines |
 | `GET /api/v1/admin/broker/sagas` | Global admin | Optional query `limit: Int` from 1 to 100, default 20; `cursor: string`; `flow: string`; `state` | `200 SagaPage`, newest first. `next_cursor` is `null` on the last page. |
 
-The saga listing matches the [saga listing contract](transactions.md#transaction-listing). `cause` is `null` until the saga compensates. Its `code` is the participant's error code for `rejected` and `null` otherwise. `finished_at` is `null` until the saga is `completed` or `compensated`. `last_status` is `null` when no response arrived, and `last_error_kind` is empty after a success. An item never holds a payload, a participant ID, or a credential.
+The listing holds sagas and two-phase transactions, as the [transaction listing contract](transactions.md#transaction-listing) defines. `protocol` is `saga` or `2pc`, and `saga_id` holds the transaction ID of a two-phase item. A saga is `running`, `compensating`, `completed`, or `compensated`, and its steps are `pending`, `done`, `failed`, `compensated`, or `skipped`. A two-phase transaction is `preparing`, `committing`, `aborting`, `committed`, or `aborted`. Its step state is the participant's vote, `pending`, `prepared`, `read_only`, `rejected`, or `failed`, and `done` once the participant acknowledged the commit or abort. `deadline` is the prepare deadline of a two-phase item. `cause` is `null` until a saga compensates or a transaction aborts. Its `operation` is `null` for an abort that recovery presumed, which names no participant. Its `code` is the participant's error code for `rejected` and `null` otherwise. `finished_at` is `null` until the item is `completed`, `compensated`, `committed`, or `aborted`. `last_status` is `null` when no response arrived, and `last_error_kind` is empty after a success. An item never holds a payload, a participant ID, or a credential.
 
-The listing accepts only its four query parameters, each at most once. An unknown parameter, a `limit` outside 1 to 100, a malformed `cursor`, a `flow` outside the catalogue, or a `state` outside the four saga states returns `400 VALIDATION_ERROR`.
+The listing accepts only its four query parameters, each at most once. An unknown parameter, a `limit` outside 1 to 100, a malformed `cursor`, a `flow` outside the catalogue, or a `state` that neither protocol has returns `400 VALIDATION_ERROR`.

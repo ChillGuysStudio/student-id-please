@@ -29,6 +29,8 @@ Query-bearing requests have exactly the listed parameters, each once. Parameter 
 | `W9` | `applicant`, `credential`, `university_record` | `GET /internal/v1/university-identities/{subject_id}` | `case_id`, `session_id`, `attempt_id` | None | Absent | University verifies `case_project` and the exact persisted subject binding. |
 | `W10` | `applicant`, `credential`, `university_record` | `GET /internal/v1/university-snapshots/{snapshot_id}` | `session_id`, `attempt_id` | None | Absent | University verifies the retained case effect and actual immutable snapshot as specified below. |
 
+Session no longer calls `W2` through `W4`. Since the [case transaction](transactions.md#case-operations), the Broker sends the generating service its `initialize-case` step, as a saga `RunStep` or a two-phase `Prepare`, with a `CaseStepPayload` that carries the same session, attempt, and case pins. The service applies the same `case_initialize` checks to it. The rows remain to define the stored fixtures.
+
 `CaseStart` has exactly `session_id`, `attempt_id`, `case_id`, and `scenario = random`. It has no seed, subject, actor, snapshot, or reference-time override. Session supplies its already-pinned attempt and case. `IdentityReservationInput` has exactly the ten fields in the API definition. Its nullable fields remain present, and the simulation identity constraints still apply. Gateway checks shape and key equality. Receivers check values and business authority, not just possession of a Gateway assertion.
 
 No row authorizes a wildcard method, path prefix, initializer switch, event alias, snapshot creation, public case-status call, or unrelated evidence read. In particular, Moderation's internal call to `/api/v1/sessions/{session_id}/cases/{case_id}/status` still needs a [separate actor-bound policy](decision-readiness.md). It is not a Session workload poll.
@@ -82,7 +84,7 @@ The exact two-parameter query selects the retained workload mode. An empty query
 
 On `W8`, University commits identity and immutable per-case provenance atomically before the generating service's `initialize-case` step answers. The real record fixes session, attempt, case, subject, initializer, actor, snapshot/reference, original player key/hash, and effect `subject_reserve`. It preserves reference facts and existing identifiers. On `W9`, University reads fresh Session proof and compares every binding field with its existing local record before disclosure. A null `lifecycle.reservation` is neither evidence of a University binding nor evidence that no binding exists. An identity-only hit cannot authorize a case. One case cannot bind two subjects, including concurrent requests. Reads never allocate or backfill provenance.
 
-Stored cases, snapshots, version-1 event history, and identity allocations remain intact when current authority ends. Completed exact duplicates may return their stored result or be acknowledged as no-ops under existing replay rules. They create no new effects and do not authorize a fresh snapshot or reservation read after scope ends. A replay still authenticates the caller and compares the original key, request, pins, and stored provenance. Changed data conflicts rather than overwriting history. Pending work requires fresh authority before resumption. Other events remain v1; `CaseInitialized` remains v2.
+Stored cases, snapshots, version-1 event history, and identity allocations remain intact when current authority ends. Completed exact duplicates may return their stored result or be acknowledged as no-ops under existing replay rules. They create no new effects and do not authorize a fresh snapshot or reservation read after scope ends. A replay still authenticates the caller and compares the original key, request, pins, and stored provenance. Changed data conflicts rather than overwriting history. Pending work requires fresh authority before resumption. Other events remain v1. Stored `CaseInitialized` events remain v2, and no service publishes new ones.
 
 Fresh lookup is not a distributed lock. Session's current-case serialization and readiness/scoring rules must prevent a stale attempt from producing new effects after transition. Owners must verify delayed responses and concurrent lifecycle transitions before activation. No lease API or distributed-atomicity claim is introduced here.
 
@@ -101,7 +103,7 @@ The [wire fixtures](retained-workload-v1/fixtures.json) contain synthetic reques
 | Fixture | Required result |
 | --- | --- |
 | `initializer` | The selected owner accepts the exact pinned command with `attempt_id` as its key. |
-| `subscriber` | A different case owner reads only the pinned snapshot under `case_project`. |
+| `subscriber` | A different case service reads only the pinned snapshot under `case_project`. |
 | `expired-actor` | Fresh current retained scope permits the dependency read after actor expiry without a JWT replay. |
 | `synchronous` | Empty-query actor-bound snapshot reads keep their existing Moderator, pin, and expiry checks. |
 | `completed-duplicate` | Exact stored completion is a no-op, not authority for another read or effect. |

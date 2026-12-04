@@ -1,10 +1,10 @@
 # Decision readiness HTTP policy
 
-This agreement completes the contract work in [#207](https://github.com/ChillGuysStudio/student-id-please/issues/207), following normal case initialization in [#199](https://github.com/ChillGuysStudio/student-id-please/issues/199). It defines the narrow internal actor-bound policy for aggregate case-readiness reads by Moderation and Server Rules. [HTTP conventions](http.md), [case initialization](cases.md), [Session and Moderation APIs](api.md#server-moderation-session-service-endpoints), and the [retained initialization HTTP policy](retained-workload.md) still apply.
+This agreement completes the contract work in [#207](https://github.com/ChillGuysStudio/student-id-please/issues/207), following normal case initialization in [#199](https://github.com/ChillGuysStudio/student-id-please/issues/199). It defines the narrow internal actor-bound policy for case-readiness reads by Moderation and Server Rules. [HTTP conventions](http.md), [case initialization](cases.md), [Session and Moderation APIs](api.md#server-moderation-session-service-endpoints), and the [retained initialization HTTP policy](retained-workload.md) still apply.
 
 ## Status and boundary
 
-Retained workload routes `W1` through `W10` are merged and deployed. Normal case initialization and the public aggregate `GET /api/v1/sessions/{session_id}/cases/{case_id}/status` return `200` with `state = ready` and all three case owners verified. The internal actor-bound `GET /api/v1/sessions/{session_id}/cases/{case_id}/status` route remains `Unagreed` in Gateway policy for Moderation. The Server Rules business adapter also requires that internal actor-bound readiness read and is absent from its caller allowlist. Existing delivery scopes neither grant the exact readiness read to Moderation nor pin a narrow readiness grant for Rules policy evaluation.
+Retained workload routes `W1` through `W10` are merged and deployed. Session no longer calls `W2` through `W7`, because the [case transaction](transactions.md#case-operations) initializes the case and Session keeps its state. The public `GET /api/v1/sessions/{session_id}/cases/{case_id}/status` returns `200` with `state = ready` once the case transaction opened the case. The internal actor-bound `GET /api/v1/sessions/{session_id}/cases/{case_id}/status` route remains `Unagreed` in Gateway policy for Moderation. The Server Rules business adapter also requires that internal actor-bound readiness read and is absent from its caller allowlist. Existing delivery scopes neither grant the exact readiness read to Moderation nor pin a narrow readiness grant for Rules policy evaluation.
 
 This agreement defines the shared wire and authorization contract. It is not route activation, container publication, or delivery evidence. No other `Unagreed` route alias, event policy, token profile, header format, compatibility mode, case-generation rule, scoring calculation, policy fact, or progression rule changes here.
 
@@ -17,7 +17,7 @@ The table below defines the internal actor-bound Session reads used during decis
 | ID | Caller | Method and exact path | Query | Body | Hop key | Receiver requirement |
 | --- | --- | --- | --- | --- | --- | --- |
 | `R1` | `moderation`, `rules` | `GET /internal/v1/sessions/{session_id}/context` | `player_id` | None | Absent | Session verifies that `player_id` equals the verified actor `sub` and returns fresh participant and shift state. |
-| `R2` | `moderation`, `rules` | `GET /api/v1/sessions/{session_id}/cases/{case_id}/status` | None | None | Absent | Session verifies the active shift, assigned Moderator actor, and known current case before polling `W5` through `W7` under its own workload identity. |
+| `R2` | `moderation`, `rules` | `GET /api/v1/sessions/{session_id}/cases/{case_id}/status` | None | None | Absent | Session verifies the active shift, assigned Moderator actor, and known current case, then answers from its own case state. |
 
 `R1` requires the single literal ASCII query parameter `player_id={sub}` without percent encoding. `R2` requires an empty query string with no `?` or placeholder parameter. Neither route accepts an actorless `gateway-workload+jwt` token, an initializer workload proof, or a Session status poll as a substitute for Moderator delegation.
 
@@ -95,7 +95,7 @@ The response never exposes hidden scenarios, seeds, presets, private authenticit
 
 Callers verify that the returned `case_id` and `session_id` match their pinned values. When `state` is `pending`, `moderation` returns `409 CASE_NOT_READY` with `Retry-After: 1` and neither fetches policy evaluation nor commits a decision. When `rules` observes `state = pending`, it rejects evaluation with `409 CASE_NOT_READY` instead of evaluating partial facts.
 
-If `R2` returns `state = ready` without all three canonical owner names in `ready_services`, returns mismatched identifiers, times out, or fails with `503` or `504`, the caller fails closed with `503` or `504`. Pending responses, `404` responses, timeouts, and malformed payloads never become an empty-ready result or a negative admission decision.
+If `R2` returns `state = ready` without all three canonical case service names in `ready_services`, returns mismatched identifiers, times out, or fails with `503` or `504`, the caller fails closed with `503` or `504`. Pending responses, `404` responses, timeouts, and malformed payloads never become an empty-ready result or a negative admission decision.
 
 Invalid hop credentials, bad signatures, expired grants, or mixed token profiles return `401`. Disallowed callers, wrong actor roles, cross-session or wrong-case scopes, and prefix or wildcard grants return `403`. Noncurrent cases and `lobby`, `ending`, or `ended` shifts return `409` or `403` under the receiver's existing domain rules. Each outbound call on `R1`, `R2`, `POST /internal/v1/policy/evaluations`, and `W5` through `W7` uses a separate [transport attempt](resilience.md#bounded-calls-and-failure-accounting).
 

@@ -1,6 +1,6 @@
 # Demonstrate the stack
 
-This guide starts the stack on a laptop and shows each behavior of the released stack in the order a presenter follows on a fresh stack: the HTTP flows, scaling, Broker dispatch and delivery, monitoring, load routing, the warehouse, database failover, the sharded cache, and the end-shift saga. Every step uses plain `docker` and `docker compose` commands, `curl`, and the scripts in `scripts/`. Each section from [Load the warehouse](#load-the-warehouse) on also names the code that implements the behavior.
+This guide starts the stack on a laptop and shows each behavior of the released stack in the order a presenter follows on a fresh stack: the HTTP flows, scaling, Broker dispatch and delivery, monitoring, load routing, the warehouse, database failover, the sharded cache, and the end-shift transaction as a saga or with two-phase commit. Every step uses plain `docker` and `docker compose` commands, `curl`, and the scripts in `scripts/`. Each section from [Load the warehouse](#load-the-warehouse) on also names the code that implements the behavior.
 
 The diagram in [architecture](architecture.md) shows the replicated topology.
 
@@ -43,7 +43,7 @@ To stop the stack and keep its data, run `docker compose down`. Never add `--vol
 
 ## Run the HTTP checks
 
-The Postman collections run through the public Gateway. The [guided demo](../postman/GUIDED-DEMO.md) walks through registration, a shift, overload, and the administrator routes, in Postman or with Newman. It ends by finding the shift's saga `completed` in the saga listing, with player 2 as a temporary administrator. Run it first on a fresh stack, so that the later sections have a played shift, cached values, and warehouse rows:
+The Postman collections run through the public Gateway. The [guided demo](../postman/GUIDED-DEMO.md) walks through registration, a shift, overload, and the administrator routes, in Postman or with Newman. It ends by finding the shift's transaction in the transaction listing, with player 2 as a temporary administrator: a `completed` saga, or a `committed` two-phase transaction. The collection passes with either `TRANSACTION_MODE`. Run it first on a fresh stack, so that the later sections have a played shift, cached values, and warehouse rows:
 
 ```sh
 ./scripts/run_newman.sh
@@ -145,7 +145,7 @@ An administrator lists the topics, their producers and subscribers, the ready in
 curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:8080/api/v1/admin/broker/topics
 ```
 
-Stop every replica of a subscriber with `docker compose stop credential` and list again. Its `ready_instances` drops to 0 while `subscribed` stays `true`, and new deliveries to it stay `pending` until `docker compose start credential`.
+Stop every replica of a subscriber with `docker compose stop player` and list again. Its `ready_instances` drops to 0 while `subscribed` stays `true`, and new deliveries to it stay `pending` until `docker compose start player`.
 
 ## Watch topic delivery
 
@@ -155,7 +155,7 @@ Producers publish each domain event to the Broker by topic. The Broker stores th
 docker compose exec broker-db psql -U broker -c 'select * from subscriptions'
 ```
 
-A healthy stack lists every allowed pair from the [topics table](contracts/queues.md#topics). `CaseInitialized` has three rows: `applicant`, `credential`, and `university_record`.
+A healthy stack lists every allowed pair from the [topics table](contracts/queues.md#topics): `session` for `DecisionScored`, and `player` for `ShiftEnded` and `DisciplinaryActionApplied`. Starting a case publishes no event, because the [case transaction](contracts/transactions.md#case-operations) carries the case data.
 
 After a shift has started and one decision is made, list the delivery attempts:
 
@@ -163,7 +163,7 @@ After a shift has started and one decision is made, list the delivery attempts:
 docker compose logs --no-log-prefix message-broker | grep '"event":"delivery"'
 ```
 
-Each record names the `event_type`, `event_id`, `target_service`, the selected `target_instance_id`, the `attempt`, the `status`, and the `outcome`: `delivered`, `retry`, or `dead_lettered`. One `CaseInitialized` shows one delivered record for each of its three subscribers, each on one replica.
+Each record names the `event_type`, `event_id`, `target_service`, the selected `target_instance_id`, the `attempt`, the `status`, and the `outcome`: `delivered`, `retry`, or `dead_lettered`. One `DecisionScored` shows one delivered record for its one subscriber, Session, on one Session replica.
 
 Count the deliveries per topic, subscriber, and state:
 
@@ -202,21 +202,27 @@ Make one consumer fail on every attempt while it stays ready. Without permission
 docker compose exec player-db-1 sh -c 'PGPASSWORD=$APP_PASSWORD psql "host=player-db-1,player-db-2,player-db-3 user=$APP_USER dbname=$APP_DB target_session_attrs=read-write" -c "REVOKE INSERT ON progression_ledger FROM player"'
 ```
 
-Apply a disciplinary action as the global administrator with `POST /api/v1/disciplinary-actions`. After five attempts, about a minute, the `DisciplinaryActionApplied` delivery to Player appears in the listing with reason `exhausted`. Restore the permission before you continue, because the end-shift saga also inserts into the ledger:
+Apply a disciplinary action as the global administrator with `POST /api/v1/disciplinary-actions`. After five attempts, about a minute, the `DisciplinaryActionApplied` delivery to Player appears in the listing with reason `exhausted`. Restore the permission before you continue, because ending a shift also inserts into the ledger:
 
 ```sh
 docker compose exec player-db-1 sh -c 'PGPASSWORD=$APP_PASSWORD psql "host=player-db-1,player-db-2,player-db-3 user=$APP_USER dbname=$APP_DB target_session_attrs=read-write" -c "GRANT INSERT ON progression_ledger TO player"'
 ```
 
-Accepted events survive a Broker restart. Stop Credential, start a case, restart the Broker and its database, then start Credential again:
+Accepted events survive a Broker restart. Stop Player, publish a `DisciplinaryActionApplied` event for one of the demo players with the `SERVICE_TOKEN` exported above, restart the Broker and its database, then start Player again. Replace `<player-id>` with the player's ID. The penalty of 0 leaves the player's XP unchanged:
 
 ```sh
-docker compose stop credential
+docker compose stop player
+export PLAYER_ID=<player-id>
+docker run --rm --network student-id-please_default -e SERVICE_TOKEN -v "$PWD/proto:/proto:ro,z" fullstorydev/grpcurl:v1.9.1 \
+	-plaintext -import-path /proto -proto student_id/broker/v1/broker.proto \
+	-expand-headers -H 'x-service-name: moderation' -H 'x-service-token: ${SERVICE_TOKEN}' \
+	-d "$(python3 -c 'import json, os, uuid, datetime; a = str(uuid.uuid4()); print(json.dumps({"topic": "DisciplinaryActionApplied", "event": {"event_id": str(uuid.uuid4()), "event_type": "DisciplinaryActionApplied", "schema_version": 1, "occurred_at": datetime.datetime.now(datetime.timezone.utc).isoformat(), "producer": "moderation", "correlation_id": a, "payload_json": json.dumps({"disciplinary_action_id": a, "player_id": os.environ["PLAYER_ID"], "xp_penalty": 0, "reason": "Broker restart check"})}}))')" \
+	message-broker:50051 student_id.broker.v1.BrokerService/PublishEvent
 docker compose restart broker-db message-broker
-docker compose start credential
+docker compose start player
 ```
 
-The `CaseInitialized` delivery to Credential waits as `pending` with no attempts, and it is delivered once after Credential is ready.
+The `DisciplinaryActionApplied` delivery to Player waits as `pending` with no attempts, and it is delivered once after Player is ready.
 
 ## Call a service over gRPC
 
@@ -572,11 +578,21 @@ These files implement the cache:
 | Server Rules | `MaxNoragami/server-rules-service` | `src/main/java/com/chillguysstudio/serverrules/common/cache/Cache.java` | `src/main/java/com/chillguysstudio/serverrules/common/cache/Ring.java` |
 | University Record | `MaxNoragami/university-record-service` | `src/main/java/com/chillguysstudio/universityrecord/common/cache/Cache.java` | `src/main/java/com/chillguysstudio/universityrecord/common/cache/Ring.java` |
 
-## Run the end-shift saga
+## End a shift as a saga or with two-phase commit
 
-Ending a shift runs as a [saga](contracts/transactions.md) that the Message Broker coordinates. Session sets the shift to `ending` in its own database (`hold-shift`), Player awards the XP in its database (`award-shift`), and Session sets the shift to `ended` (`finish-end`). When the award fails for good, the compensations `revoke-shift-award` and `reopen-shift` undo the earlier steps in reverse order. `POST /api/v1/sessions/{session_id}/end` returns `200` in `ended` when the saga completes within the request, `202` in `ending` while it still runs, and `409 PROGRESSION_REJECTED` after a compensation.
+Ending a shift and starting a case each run as a [distributed transaction](contracts/transactions.md) that the Message Broker coordinates. `TRANSACTION_MODE` in `.env` selects the protocol of every new transaction: `saga`, the default that `scripts/setup.py` writes, or `2pc`. Only Session reads the setting. Recreate Session in the other mode with the variable set for one command:
 
-1. Run the check. It stops and starts Player and the Broker, so run nothing else that does at the same time. It takes about a minute:
+```sh
+TRANSACTION_MODE=2pc docker compose up -d --wait
+```
+
+Compose recreates only Session. A later `docker compose up` without the variable returns Session to the mode in `.env`, so set the value there to keep it. Session logs `transaction_mode` with the selected `protocol` at startup. A transaction keeps the protocol that it started with, so a switch needs no drain.
+
+As a saga, Session sets the shift to `ending` in its own database (`hold-shift`), Player awards the XP in its database (`award-shift`), and Session sets the shift to `ended` (`finish-end`). When the award fails for good, the compensations `revoke-shift-award` and `reopen-shift` undo the earlier steps in reverse order. `POST /api/v1/sessions/{session_id}/end` returns `200` in `ended` when the saga completes within the request, `202` in `ending` while it still runs, and `409 PROGRESSION_REJECTED` after a compensation.
+
+With two-phase commit, the Broker sends `Prepare` to Session (`end-shift`) and Player (`award-shift`) at once. Each participant holds its change as a PostgreSQL prepared transaction. When both vote `prepared`, the Broker records the decision and sends `Commit` to both. The end returns `200` in `ended` and never `202`. When a participant rejects, times out, or has no ready replica, the Broker sends `Abort` to both, and the end returns `409` or `503 TRANSACTION_ABORTED` with the shift still `active`. Every PostgreSQL cluster sets `max_prepared_transactions` to 100 in `config/patroni/patroni.yml` for these prepared transactions.
+
+1. In saga mode, run the saga check. It stops and starts Player and the Broker, so run nothing else that does at the same time. It takes about a minute:
 
 	```sh
 	python3 scripts/check_sagas.py
@@ -599,16 +615,16 @@ Ending a shift runs as a [saga](contracts/transactions.md) that the Message Brok
 
 	Each step reads `operation=state/attempts`, and `+1c` counts compensation attempts. Each case compares the saga state in `broker-db`, the session status in `session-db`, and the Player ledger in `player-db`. No credentials are printed. To run one case, name it: `normal`, `player-outage`, `compensation`, `broker-restart`, or `repeated-step`. The command exits with status 0 when every case is `ok`.
 
-2. List the sagas as an administrator, with the token from [Get an administrator token](#get-an-administrator-token). Grant the access again first, because the check revoked it:
+2. List the transactions as an administrator, with the token from [Get an administrator token](#get-an-administrator-token). Grant the access again first, because the check revoked it:
 
 	```sh
 	curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" 'http://127.0.0.1:8080/api/v1/admin/broker/sagas?limit=20&flow=end-shift'
 	```
 
-	Each item shows the saga's state, its `cause` after a compensation, and each step's state, attempts, and last error kind. It never shows a payload, a player ID, or a session ID. Filter with `state=running`, `compensating`, `completed`, or `compensated`. Grafana's Prometheus data source shows `student_id_broker_sagas_total` by outcome and `student_id_broker_sagas_unresolved` by state. The Broker log shows each saga's `saga_started` and `saga_completed` or `saga_compensated` records, and a `WARN` `saga_step` record for each failed call:
+	The listing holds sagas and two-phase transactions together, and each item's `protocol` is `saga` or `2pc`. Each item shows its state, its `cause` after a compensation or an abort, and each step's state, attempts, and last error kind. A two-phase step's state is the participant's vote, `pending`, `prepared`, `read_only`, `rejected`, or `failed`, and then `done` once it acknowledged the commit or abort. The listing never shows a payload, a player ID, or a session ID. Filter a saga state with `state=running`, `compensating`, `completed`, or `compensated`, and a two-phase state with `state=preparing`, `committing`, `aborting`, `committed`, or `aborted`. Grafana's Prometheus data source shows `student_id_broker_sagas_total` and `student_id_broker_transactions_total` by outcome, and `student_id_broker_sagas_unresolved` and `student_id_broker_transactions_unresolved` by state. The Broker log shows each saga's `saga_started` and `saga_completed` or `saga_compensated` records, each transaction's `transaction_decided` and `transaction_completed` records, and a `WARN` `saga_step` or `transaction_call` record for each failed call:
 
 	```sh
-	docker compose logs --no-log-prefix message-broker | grep '"event":"saga_'
+	docker compose logs --no-log-prefix message-broker | grep -E '"event":"(saga|transaction)_'
 	```
 
 3. Watch a Player outage by hand. In Postman, send the guided demo requests 01 to 27 and 30 to 38. Requests 28 and 29 need the overload helper and can be skipped. Before request 39, stop Player:
@@ -617,7 +633,7 @@ Ending a shift runs as a [saga](contracts/transactions.md) that the Message Brok
 	docker compose stop player
 	```
 
-	Send 39. The end returns `202` with the shift `ending`. List the running sagas:
+	Send 39. In saga mode, the end returns `202` with the shift `ending`. List the running sagas:
 
 	```sh
 	curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" 'http://127.0.0.1:8080/api/v1/admin/broker/sagas?flow=end-shift&state=running'
@@ -631,12 +647,22 @@ Ending a shift runs as a [saga](contracts/transactions.md) that the Message Brok
 
 	Send 40 until it passes. Within about 20 seconds the shift is `ended`, and the listing shows the saga `completed` with every step `done`.
 
-These files implement the saga:
+	In two-phase mode, the same outage aborts instead. Request 39 returns `503 TRANSACTION_ABORTED`, the shift stays `active`, and the listing shows the transaction `aborted` with a `cause` that names `award-shift`. Start Player and send 39 again. It returns `200` in `ended`, and the listing shows a new transaction `committed`.
 
-- CPR: the [distributed transactions contract](contracts/transactions.md), [`sagas.proto`](../proto/student_id/sagas/v1/sagas.proto) with the coordinator and participant RPCs, `ListSagas` in [`broker.proto`](../proto/student_id/broker/v1/broker.proto), and [`scripts/check_sagas.py`](../scripts/check_sagas.py).
-- `ChillGuysStudio/message-broker-service`: `internal/runtime/sagas.go` starts sagas, runs the steps, retries, compensates, and recovers unfinished sagas. `internal/store/sagas.go` and `internal/store/migrations/004_sagas.sql` keep the saga state in `broker-db`. `internal/runtime/saga_listing.go` serves `ListSagas`.
-- `Tirppy/student-id-session-service`: `app/ending.py` runs the end request with `hold-shift`, starts the saga, relays sagas that the Broker has not accepted, and serves `finish-end` and `reopen-shift`.
-- `Tirppy/student-id-player-service`: `app/progression.py` serves `award-shift` and `revoke-shift-award` on the progression ledger.
+4. In two-phase mode, run the two-phase check. It stops and starts Player, its database, and the Broker, so run nothing else that does at the same time:
+
+	```sh
+	python3 scripts/check_transactions.py
+	```
+
+	Each case ends a new shift, some while a participant or the Broker is down, and compares the Session and Player databases, so that both committed or neither did. The check prints one `ok` line for each case and exits with status 0 when every case is `ok`.
+
+These files implement both protocols:
+
+- CPR: the [distributed transactions contract](contracts/transactions.md), [`sagas.proto`](../proto/student_id/sagas/v1/sagas.proto) and [`transactions.proto`](../proto/student_id/transactions/v1/transactions.proto) with the coordinator and participant RPCs, `ListSagas` in [`broker.proto`](../proto/student_id/broker/v1/broker.proto), [`scripts/check_sagas.py`](../scripts/check_sagas.py), and [`scripts/check_transactions.py`](../scripts/check_transactions.py).
+- `ChillGuysStudio/message-broker-service`: `internal/flows/flows.go` holds the flow catalogue. `internal/runtime/sagas.go` starts sagas, runs the steps, retries, compensates, and recovers unfinished sagas. `internal/runtime/transactions.go` prepares, decides, commits or aborts, and recovers two-phase transactions. `internal/store/sagas.go`, `internal/store/transactions.go`, `internal/store/migrations/004_sagas.sql`, and `internal/store/migrations/006_transactions.sql` keep their state in `broker-db`. `internal/runtime/saga_listing.go` serves `ListSagas`.
+- `Tirppy/student-id-session-service`: `app/ending.py` runs the end request in the selected protocol, relays sagas that the Broker has not accepted, and serves `finish-end` and `reopen-shift`. `app/cases.py` starts a case. `app/sagas.py` and `app/transactions.py` serve the saga steps and the two-phase calls.
+- `Tirppy/student-id-player-service`: `app/progression.py` applies `award-shift` and `revoke-shift-award` on the progression ledger. `app/sagas.py` and `app/transactions.py` serve the saga steps and the two-phase calls.
 - `ChillGuysStudio/gateway-service`: `internal/runtime/brokersagas.go` serves `GET /api/v1/admin/broker/sagas`.
 
 ## Check the repository
