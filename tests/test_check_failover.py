@@ -76,9 +76,28 @@ class CheckFailover(unittest.TestCase):
         with mock.patch.object(check, "compose", side_effect=lambda *a, **k: mock.Mock(returncode=0, stdout=replies[a[2]])):
             self.assertEqual(check.Mongo("applicant-mongodb").primary(), "applicant-mongodb-3")
 
+    def test_redis_reads_the_role_of_each_server(self):
+        replies = {"redis-1": "role:slave\r\nmaster_link_status:up\r\n", "redis-2": "role:master\r\n",
+                   "redis-3": "role:slave\r\nmaster_link_status:down\r\n"}
+        with mock.patch.object(check, "compose", side_effect=lambda *a, **k: mock.Mock(returncode=0, stdout=replies[a[2]])):
+            redis = check.database_for("redis")
+            self.assertEqual(redis.primary(), "redis-2")
+            self.assertIsNone(redis.primary(skip="redis-2"))
+            self.assertTrue(redis.rejoined("redis-1"))
+            self.assertFalse(redis.rejoined("redis-3"))
+
+    def test_redis_write_waits_for_a_replica(self):
+        replies = iter(["OK", "0"])
+        with mock.patch.object(check, "compose", side_effect=lambda *a, **k: mock.Mock(returncode=0, stdout=next(replies))) as compose:
+            self.assertFalse(check.Redis().write("redis-1", "m"))
+        self.assertEqual(compose.call_args_list[1].args[-3:], ("WAIT", "1", "3000"))
+        replies = iter(["OK", "1"])
+        with mock.patch.object(check, "compose", side_effect=lambda *a, **k: mock.Mock(returncode=0, stdout=next(replies))):
+            self.assertTrue(check.Redis().write("redis-1", "m"))
+
     def test_it_covers_every_replicated_database(self):
         compose = (ROOT / "compose.yaml").read_text()
-        for name in (*check.POSTGRES, *check.MONGO):
+        for name in (*check.POSTGRES, *check.MONGO, check.REDIS):
             for member in check.members(name):
                 self.assertIn(f"\n  {member}:\n", compose)
 

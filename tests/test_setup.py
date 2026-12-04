@@ -218,6 +218,32 @@ class SetupTests(unittest.TestCase):
         for n in (1, 2, 3):
             self.assertIn(f"    etcd-{n}:\n      condition: service_healthy\n", patroni)
 
+    def test_chat_redis_has_three_servers_and_three_sentinels(self):
+        compose = (ROOT / "compose.yaml").read_text()
+        self.assertNotIn("\n  redis:\n", compose)
+        for n in (1, 2, 3):
+            server = compose.split(f"\n  redis-{n}:\n", 1)[1].split("\n  redis-", 1)[0]
+            self.assertIn("    <<: *chat-redis\n", server)
+            self.assertIn(f"    hostname: redis-{n}", server)
+            block = compose.split(f"\n  redis-sentinel-{n}:\n", 1)[1].split("-data-", 1)[0]
+            self.assertIn("    <<: *redis-sentinel\n", block)
+            self.assertIn(f"    hostname: redis-sentinel-{n}\n", block)
+            self.assertIn(f"redis-sentinel-data-{n}:\n", compose.split("\nvolumes:\n", 1)[1])
+        self.assertNotIn("ports:", compose.split("x-chat-redis: &chat-redis\n", 1)[1].split("\n\n", 1)[0])
+        sentinel = (ROOT / "config/redis/sentinel.sh").read_text()
+        self.assertIn("sentinel monitor dms redis-1 6379 2\n", sentinel)
+        self.assertIn("requirepass $REDIS_PASSWORD\n", sentinel)
+        dms = compose.split("\n  discord-dms:\n", 1)[1].split("\n  dms-proxy:\n", 1)[0]
+        self.assertIn("REDIS_SENTINELS: redis-sentinel-1:26379,redis-sentinel-2:26379,redis-sentinel-3:26379\n", dms)
+        self.assertIn("REDIS_MASTER_NAME: dms\n", dms)
+        self.assertNotIn("REDIS_URL", dms)
+        for n in (1, 2, 3):
+            self.assertIn(f"      redis-sentinel-{n}:\n        condition: service_healthy\n", dms)
+
+    def test_etl_runs_every_minute(self):
+        compose = (ROOT / "compose.yaml").read_text()
+        self.assertIn("      ETL_INTERVAL: ${ETL_INTERVAL:-1m}\n", compose)
+
     def test_java_services_and_mongodb_have_memory_limits(self):
         compose = (ROOT / "compose.yaml").read_text()
         self.assertIn("-Xmx128m", compose.split("x-java-memory: &java-memory\n", 1)[1].split("\n\n", 1)[0])
@@ -231,7 +257,7 @@ class SetupTests(unittest.TestCase):
         compose = (ROOT / "compose.yaml").read_text()
         self.assertIn("\n  cache-2:\n", compose)
         self.assertIn("\n  cache-3:\n", compose)
-        block = compose.split("\n  cache-1:\n", 1)[1].split("\n  redis:\n", 1)[0]
+        block = compose.split("\n  cache-1:\n", 1)[1].split("\n  redis-1:\n", 1)[0]
         for setting in ("--maxmemory, 48mb", "--maxmemory-policy, allkeys-lru", "--save, ''", "--appendonly, 'no'", "--requirepass"):
             self.assertIn(setting, block)
         self.assertNotIn("ports:", block)
@@ -241,7 +267,7 @@ class SetupTests(unittest.TestCase):
         for name in ("cache-2", "cache-3"):
             node = re.split(r"\n  [a-z]", compose.split(f"\n  {name}:\n", 1)[1], maxsplit=1)[0]
             self.assertIn("--maxmemory, 48mb", node)
-        self.assertNotIn("cache-1", compose.split("\n  redis:\n", 1)[1].split("\n  applicant-mongodb-1:\n", 1)[0])
+        self.assertNotIn("cache-1", compose.split("\n  redis-1:\n", 1)[1].split("\n  applicant-mongodb-1:\n", 1)[0])
 
     def test_mongodb_replica_sets_have_three_members_and_one_key(self):
         compose = (ROOT / "compose.yaml").read_text()

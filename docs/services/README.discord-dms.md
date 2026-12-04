@@ -14,7 +14,7 @@ The service needs PostgreSQL, Redis, verified player identity, Session roles, an
 
 `CHAT_TICKET_SECRET` is shared across replicas and retained across restarts. Tickets expire at the earlier of 30 seconds or actor expiry and can be consumed once.
 
-Redis holds tickets and delivery notifications. PostgreSQL holds authoritative history. Clients recover missed notifications through REST.
+Redis holds tickets and delivery notifications, on a primary with two replicas that Sentinel fails over. PostgreSQL holds authoritative history. Clients recover missed notifications through REST.
 
 Mocked authorization uses role and permission fixtures. Integrated authorization reads both owners and denies access when either check fails.
 
@@ -35,7 +35,7 @@ The shared deployment reads [`.env.example`](../../.env.example). Compose runs `
 - `DMS_DB_PASSWORD` supplies the database password.
 - `DMS_PORT` sets the chat proxy host port, `8009` by default. Gateway returns `ws://localhost:${DMS_PORT}` as the chat URL.
 - `DISCORD_DMS_SERVICE_TOKEN` is the `discord-dms` caller credential for Broker calls.
-- `CHAT_TICKET_SECRET` and `REDIS_PASSWORD` configure tickets and delivery.
+- `CHAT_TICKET_SECRET`, `REDIS_PASSWORD`, `REDIS_SENTINELS`, and `REDIS_MASTER_NAME` configure tickets and delivery.
 - Compose mounts the Gateway public key, and `.local/stack/discord-dms.env` holds the receiver-hop settings.
 
 ## Contracts and checks

@@ -203,22 +203,22 @@
    "service": "discord-dms",
    "submodule": "discord-dms-service",
    "repository": "andyp1xe1/pad-discord-dms-service",
-   "version": "5.0.3",
-   "source_sha": "4db098ca64ff050ebee109c6de47019af4a5ee57",
-   "image": "sentientmoss/pad-discord-dms-service@sha256:1e0fa659ffb9e0d41d587e63c9e9101c8e19f2105af2b1af4e84c0f5d76a58b8",
+   "version": "5.0.5",
+   "source_sha": "247815b83f10579fd6cae2c406aaea29b0ece595",
+   "image": "sentientmoss/pad-discord-dms-service@sha256:a106e3425f44c30ef16663aa21fe122d8331e775d05e386b780a10ab7b17b8a2",
    "platforms": {
-    "amd64": "sha256:229cf516a4dfa0851c211acc7bb2b3d0a0a06eea3e0009a0de6b144e5df7183f",
-    "arm64": "sha256:efd53058e43e9d1d863cfdd39cf036732b6cbff50c43ad0350874e985f1bf6f2"
+    "amd64": "sha256:c744e298783788a510c3401d9ba2b004243bfab65c184dc8edf025fb94bdd967",
+    "arm64": "sha256:3ae4a25004a2e3b9358a55dc7fb0c6c78b14ec9530b6124dc8c8cb2ec66ff8dc"
    },
    "configs": {
-    "amd64": "sha256:8a273c4ee2d035ac44af34fdb41e65604ea0c66bd53c27555b365975e422e431",
-    "arm64": "sha256:648af6553c40aaae606581ec023c71bd37dc224fe39c3d035267c1547709ab33"
+    "amd64": "sha256:75528a1c2f92ff88c5429734376723ac6912c335bd79c2ca2c7b595c78aeb0b9",
+    "arm64": "sha256:49b8e98a3def92b6a53160d51a0be73741c128d65fdf952e4a2374f43d3ed799"
    },
    "revision_labels": {
-    "amd64": "4db098ca64ff050ebee109c6de47019af4a5ee57",
-    "arm64": "4db098ca64ff050ebee109c6de47019af4a5ee57"
+    "amd64": "247815b83f10579fd6cae2c406aaea29b0ece595",
+    "arm64": "247815b83f10579fd6cae2c406aaea29b0ece595"
    },
-   "publication_run": 45728828500,
+   "publication_run": 47213168181,
    "repository_source_labels_verified": true
   },
   {

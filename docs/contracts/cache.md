@@ -2,7 +2,7 @@
 
 Services cache common reads and authentication data in Redis. The cache is a copy that can disappear at any time. The owner's datastore stays the source of every value, and every service works without the cache.
 
-The cache nodes are separate from the `redis` service, which holds chat tickets and delivery notifications.
+The cache nodes are separate from the chat Redis, `redis-1` to `redis-3`, which holds chat tickets and delivery notifications.
 
 ## What each service caches
 

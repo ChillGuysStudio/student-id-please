@@ -69,7 +69,7 @@ A stopped replica deregisters itself before it exits. Discord DMs scales the sam
 
 ### Load the warehouse
 
-The `etl` service copies analytics data from the eight domain datastores into `warehouse-db` every `ETL_INTERVAL`, five minutes by default. It has no HTTP endpoint. Run one load and read the latest run records:
+The `etl` service copies analytics data from the eight domain datastores into `warehouse-db` every `ETL_INTERVAL`, one minute by default. It has no HTTP endpoint. Run one load and read the latest run records:
 
 ```sh
 docker compose run --rm etl --once
@@ -88,7 +88,7 @@ python3 scripts/check_failover.py
 python3 scripts/check_failover.py player-db
 ```
 
-The check kills each primary, waits until another member accepts writes, starts the killed member, and checks that it has both markers. It takes about five minutes for all eight databases. Run nothing else that stops containers at the same time. The names are `player-db`, `session-db`, `moderation-db`, `dms-db`, `rules-db`, `applicant-mongodb`, `credential-mongodb`, and `university-mongodb`. The [replication contract](docs/contracts/replication.md) defines the topology, and [Fail over a database](docs/demonstration.md#fail-over-a-database) kills one primary by hand.
+The check kills each primary, waits until another member accepts writes, starts the killed member, and checks that it has both markers. It takes about five minutes for all eight databases and the chat Redis. Run nothing else that stops containers at the same time. The names are `player-db`, `session-db`, `moderation-db`, `dms-db`, `rules-db`, `applicant-mongodb`, `credential-mongodb`, `university-mongodb`, and `redis`. The [replication contract](docs/contracts/replication.md) defines the topology, and [Fail over a database](docs/demonstration.md#fail-over-a-database) kills one primary by hand.
 
 ### Inspect the cache ring
 

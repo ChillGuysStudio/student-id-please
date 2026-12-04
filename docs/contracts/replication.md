@@ -1,21 +1,21 @@
 # Database replication contract
 
-Each private service database has three copies and fails over without an operator. This contract covers the PostgreSQL databases of Player, Session, Moderation, Discord DMs, and Server Rules, and the MongoDB deployments of Applicant, Credential, and University Record. Each service has its own deployment.
+Each private service database has three copies and fails over without an operator. This contract covers the PostgreSQL databases of Player, Session, Moderation, Discord DMs, and Server Rules, the MongoDB deployments of Applicant, Credential, and University Record, and the chat Redis of Discord DMs. Each service has its own deployment.
 
-`broker-db`, `warehouse-db`, and Redis have one copy. If `broker-db` stops, the Broker accepts no topic event until it returns, and its volume keeps the accepted ones. The warehouse can be loaded again from the sources.
+`broker-db`, `warehouse-db`, and each cache node have one copy. A cache node holds only copies, as the [cache contract](cache.md) defines. If `broker-db` stops, the Broker accepts no topic event until it returns, and its volume keeps the accepted ones. The warehouse can be loaded again from the sources.
 
 ## Guarantees
 
-| Event | PostgreSQL | MongoDB |
-| --- | --- | --- |
-| The primary stops cleanly | Writes resume in about 2 seconds | Driver retries hide the election |
-| The primary is killed | Writes resume within 25 seconds | Writes resume within 15 seconds |
-| A standby or secondary is lost | No interruption | No interruption |
-| One etcd member is lost | No interruption, and a failover still works | Not used |
-| Two etcd members are lost | No interruption while every node is up, and no failover until a majority returns | Not used |
-| Every node restarts | Data is kept, and writes resume after one node leads | Data is kept, and writes resume after an election |
+| Event | PostgreSQL | MongoDB | Chat Redis |
+| --- | --- | --- | --- |
+| The primary stops cleanly | Writes resume in about 2 seconds | Driver retries hide the election | Writes resume within 10 seconds |
+| The primary is killed | Writes resume within 25 seconds | Writes resume within 15 seconds | Writes resume within 10 seconds |
+| A standby or secondary is lost | No interruption | No interruption | No interruption |
+| One etcd member is lost | No interruption, and a failover still works | Not used | Not used |
+| Two etcd members are lost | No interruption while every node is up, and no failover until a majority returns | Not used | Not used |
+| Every node restarts | Data is kept, and writes resume after one node leads | Data is kept, and writes resume after an election | Open tickets are lost, and writes resume when the servers run |
 
-An acknowledged write survives the loss of any one node. A client can see a connection error during a failover, and the service reports it as a failed dependency under its existing rules.
+An acknowledged PostgreSQL or MongoDB write survives the loss of any one node. The chat Redis keeps no durable data, as [Chat Redis](#chat-redis) explains. A client can see a connection error during a failover, and the service reports it as a failed dependency under its existing rules.
 
 ## PostgreSQL
 
@@ -69,6 +69,25 @@ Members of one set share a keyfile from a generated secret in `.local/stack`. A 
 | Applicant, Credential, University Record | `mongodb://a,b,c/db?replicaSet=rs0&w=majority&retryWrites=true&serverSelectionTimeoutMS=600&connectTimeoutMS=500&heartbeatFrequencyMS=500&waitQueueTimeoutMS=600&socketTimeoutMS=5000` without `directConnection` |
 | ETL | The same hosts with `readPreference=secondaryPreferred` |
 
+## Chat Redis
+
+Discord DMs keeps its single-use chat tickets in Redis and sends each committed message to the other replicas over Redis Pub/Sub. PostgreSQL stores every message first, so Redis holds no only copy. A ticket lives 30 seconds.
+
+`redis-1` to `redis-3` are one primary and two replicas. Three Sentinels, `redis-sentinel-1` to `redis-sentinel-3`, watch the primary under the name `dms`. When the primary does not answer for 2 seconds and two Sentinels agree, they promote a replica and point the other servers at it.
+
+| Setting | Value | Reason |
+| --- | --- | --- |
+| Servers | 3 | Two copies remain after one server is lost. |
+| Sentinels and quorum | 3 and 2 | A promotion needs a majority, so one lost Sentinel cannot block it or start one alone. |
+| `down-after-milliseconds` | 2000 | Tickets live 30 seconds, so a short outage matters. A shorter value promoted on scheduling pauses of the laptop. |
+| Persistence | None | A ticket outlives no restart that matters, and Pub/Sub keeps nothing. |
+
+Each server asks the Sentinels for the primary when it starts, so a returning former primary joins as a replica. On the first start no Sentinel runs, and `redis-1` is the primary. Each Sentinel keeps its view in its own volume. Servers and Sentinels require `REDIS_PASSWORD` and publish no host port.
+
+Discord DMs lists the Sentinels in `REDIS_SENTINELS` and asks them for the primary on each new connection, so it needs no restart after a promotion. A command can fail while the Sentinels promote. Ticket requests and new sockets then return `503 STORAGE_UNAVAILABLE`, which no breaker counts, as [storage outages](resilience.md#storage-outages) define, and a message sent in that time reaches the other replicas only through REST history. A replica's readiness follows PostgreSQL only, because every replica shares the same Redis.
+
+Redis replication is asynchronous. A ticket written in the last moment before a primary is killed can be lost, and the client then requests a new one.
+
 ## Migrations, health, and registration
 
 - Schema migrations use the same connection settings, so they run on the primary. Replicas of one service start together, so a migration holds its existing lock.
@@ -89,6 +108,7 @@ Single-node volumes are not converted. A stack from an earlier release starts wi
 | Stolon | The published images stop at PostgreSQL 15. |
 | repmgr | The maintained public image was withdrawn. The legacy copy has had no update since August 2025. |
 | A failover manager of our own | Leader election and fencing are the hard part, and Patroni already solves them. |
+| Redis Cluster for the chat Redis | Pub/Sub messages then cross every shard, and three primaries with replicas need six servers for one small data set. |
 
 ## Measurements
 
@@ -108,5 +128,7 @@ Measured on 2026-11-25 on the demonstration laptop, with a client that inserted 
 With three PostgreSQL nodes, all nodes were stopped and then all were killed. The 1,000 rows were present both times, and the database was writable after 4 and 6 seconds.
 
 Idle PostgreSQL nodes used 64 MB for the primary and 50 MB for each standby, and the single etcd node used 17 MB. Fifteen nodes need about 0.85 GB, compared with 0.2 GB for the five single databases. MongoDB members used 90 to 200 MB after load. The four additional members need about 0.5 GB. With the default heartbeat of 2 seconds, one of three killed primaries left majority writes slow for 3 seconds after the election. With `heartbeatIntervalMillis` at 500, none of eight did, so the replica sets use 500. Measured again on 2026-12-03 with three etcd members and a separate replica set for each MongoDB service: each etcd member used 19 to 50 MB, and the nine MongoDB members used 40 to 151 MB.
+
+Measured on 2026-12-04 for the chat Redis with `scripts/check_failover.py redis`: across nine kills of the primary, another server accepted writes after 1.8 to 3.1 seconds, and every killed server rejoined as a replica with both markers. With all three servers stopped, chat negotiation returned `503 REALTIME_UNAVAILABLE`, channels and history returned `200`, Discovery removed no Discord DMs replica, and chat worked again once the servers started. Before the servers had fixed addresses, a restart of all three left the Sentinels with stale addresses, and the next failover promoted no server.
 
 The connection settings were tested with the published Player, Session, Moderation, and Discord DMs images, the JDBC driver of the Server Rules image, and the pgx version of the ETL.

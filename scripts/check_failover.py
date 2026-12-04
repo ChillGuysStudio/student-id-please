@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kill the primary of each replicated database and check that it fails over.
+"""Kill the primary of each replicated datastore and check that it fails over.
 
 For each database, write a marker, kill the primary, wait until another member
 accepts a second marker, start the killed member, and wait until it has both.
@@ -17,8 +17,11 @@ ROOT = Path(__file__).resolve().parents[1]
 POSTGRES = {"player-db": "player_db", "session-db": "session_db", "moderation-db": "moderation",
             "dms-db": "discord_dms", "rules-db": "server_rules"}
 MONGO = ("applicant-mongodb", "credential-mongodb", "university-mongodb")
-# The contract allows 25 seconds for PostgreSQL and 15 seconds for MongoDB. Finding and killing the primary adds a little.
-LIMIT = {"postgres": 30, "mongo": 20}
+# The chat Redis of Discord DMs, which Sentinel fails over.
+REDIS = "redis"
+# The contract allows 25 seconds for PostgreSQL, 15 for MongoDB, and 10 for Redis. Finding and killing the primary
+# adds a little.
+LIMIT = {"postgres": 30, "mongo": 20, "redis": 15}
 REJOIN = 90
 
 
@@ -103,6 +106,50 @@ class Mongo:
         self.run(node, "db.getSiblingDB('failover_check').dropDatabase(); print('true')")
 
 
+class Redis:
+    kind = "redis"
+    name = REDIS
+
+    def cli(self, node, *args):
+        # REDISCLI_AUTH is in every server's environment.
+        result = compose("exec", "-T", node, "redis-cli", "--raw", *args)
+        return result.stdout.strip() if result.returncode == 0 else None
+
+    def role(self, node):
+        info = self.cli(node, "INFO", "replication") or ""
+        return dict(line.split(":", 1) for line in info.splitlines() if ":" in line)
+
+    def primary(self, skip=None):
+        for node in members(self.name):
+            if node != skip and self.role(node).get("role") == "master":
+                return node
+        return None
+
+    def write(self, node, marker):
+        # WAIT returns once a replica has the key, so the marker survives the kill.
+        if self.cli(node, "SET", f"failover_check:{marker}", "1", "EX", "600") != "OK":
+            return False
+        return (self.cli(node, "WAIT", "1", "3000") or "0") != "0"
+
+    def read(self, node):
+        keys = self.cli(node, "--scan", "--pattern", "failover_check:*") or ""
+        return [key.split(":", 1)[1] for key in keys.split()]
+
+    def rejoined(self, node):
+        role = self.role(node)
+        return role.get("role") == "slave" and role.get("master_link_status") == "up"
+
+    def clean(self, node):
+        for marker in self.read(node):
+            self.cli(node, "DEL", f"failover_check:{marker}")
+
+
+def database_for(name):
+    if name in POSTGRES:
+        return Postgres(name)
+    return Redis() if name == REDIS else Mongo(name)
+
+
 def wait(limit, check):
     """Return the first truthy result of check, or None after limit seconds."""
     end = time.monotonic() + limit
@@ -151,14 +198,14 @@ def kill_and_check(database, old, before, after):
 
 
 def main(names):
-    known = [*POSTGRES, *MONGO]
+    known = [*POSTGRES, *MONGO, REDIS]
     unknown = sorted(set(names) - set(known))
     if unknown:
         sys.exit(f"Unknown database: {', '.join(unknown)}. Choose from: {', '.join(known)}")
     failed = False
     for name in names or known:
         try:
-            old, new, seconds = failover(Postgres(name) if name in POSTGRES else Mongo(name))
+            old, new, seconds = failover(database_for(name))
             print(f"ok      {name}: killed {old}, {new} accepted writes after {seconds:.1f} s, {old} rejoined with both markers", flush=True)
         except RuntimeError as error:
             failed = True
