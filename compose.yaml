@@ -950,6 +950,8 @@ services:
     # Reads the Docker json-file logs of the stack, read-only. It never mounts the Docker socket.
     image: grafana/promtail:3.3.2
     command: [-config.file=/etc/promtail/promtail.yml]
+    # Docker's own log directory must keep its SELinux label, so Promtail runs unlabeled instead of relabeling it.
+    security_opt: [label=disable]
     volumes:
       - ./config/promtail/promtail.yml:/etc/promtail/promtail.yml:ro,z
       - ${DOCKER_CONTAINERS_DIR:-/var/lib/docker/containers}:/var/lib/docker/containers:ro
