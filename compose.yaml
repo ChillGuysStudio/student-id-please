@@ -158,16 +158,20 @@ x-applicant-mongodb: &applicant-mongodb
   environment: &applicant-mongodb-environment
     MONGO_ADMIN_USERNAME: applicant_admin
     MONGO_ADMIN_PASSWORD: ${APPLICANT_MONGO_ADMIN_PASSWORD:?Set APPLICANT_MONGO_ADMIN_PASSWORD in .env}
+    # The ETL's read-only login, so a shell in a member can check what the warehouse reader sees.
+    WAREHOUSE_READER_PASSWORD: ${WAREHOUSE_READER_PASSWORD:?Set WAREHOUSE_READER_PASSWORD in .env}
 x-credential-mongodb: &credential-mongodb
   <<: *mongo
   environment: &credential-mongodb-environment
     MONGO_ADMIN_USERNAME: credential_admin
     MONGO_ADMIN_PASSWORD: ${CREDENTIAL_MONGO_ADMIN_PASSWORD:?Set CREDENTIAL_MONGO_ADMIN_PASSWORD in .env}
+    WAREHOUSE_READER_PASSWORD: ${WAREHOUSE_READER_PASSWORD:?Set WAREHOUSE_READER_PASSWORD in .env}
 x-university-mongodb: &university-mongodb
   <<: *mongo
   environment: &university-mongodb-environment
     MONGO_ADMIN_USERNAME: university_record_service
     MONGO_ADMIN_PASSWORD: ${UNIVERSITY_MONGO_PASSWORD:?Set UNIVERSITY_MONGO_PASSWORD in .env}
+    WAREHOUSE_READER_PASSWORD: ${WAREHOUSE_READER_PASSWORD:?Set WAREHOUSE_READER_PASSWORD in .env}
 x-cache: &cache
   CACHE_NODES: cache-1:6379,cache-2:6379,cache-3:6379
   CACHE_PASSWORD: ${CACHE_PASSWORD}

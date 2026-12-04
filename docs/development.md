@@ -78,7 +78,7 @@ Every domain service and Gateway has a health check, so `--wait` returns after t
 
 The Java services share one set of JVM limits in `compose.yaml`, `x-java-memory`. Without them each JVM sizes its heap for the whole host. The MongoDB servers limit their cache to 256 MB each. Their health checks run every 30 seconds after startup, because each probe starts `mongosh`. `start_interval` needs Docker Engine 25 or later.
 
-The PostgreSQL and MongoDB databases of the private services have three copies each, as the [replication contract](contracts/replication.md) defines. The volumes of an earlier release hold one copy and are not converted, and an earlier `.env` lacks the new passwords and replica set keys. Use a fresh clone. To keep data, dump it from the earlier stack and restore it into the new primary.
+The PostgreSQL and MongoDB databases of the private services have three copies each, as the [replication contract](contracts/replication.md) defines. The volumes of an earlier release hold one copy and are not converted. An earlier `.env` lacks the newer passwords, settings, and replica set keys: `python3 scripts/setup.py --add-missing` adds them and changes no existing value. Use a fresh clone for the volumes. To keep data, dump it from the earlier stack and restore it into the new primary.
 
 Run `docker compose down` to stop the stack and keep its data. Add `--volumes` only for a disposable project whose stored data you intend to delete.
 
