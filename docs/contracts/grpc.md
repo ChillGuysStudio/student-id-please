@@ -36,11 +36,11 @@ Each area has one package, `student_id.<area>.v1`, in `proto/student_id/<area>/v
 | `student_id.control.v1` | `ControlService` | Every process |
 | `student_id.discovery.v1` | `DiscoveryService` | Discovery |
 | `student_id.broker.v1` | `BrokerService` | Message Broker |
-| `student_id.events.v1` | `EventConsumerService` and `EventEnvelope` | Applicant, Credential, University Record, Session, Player |
-| `student_id.sagas.v1` | `SagaCoordinatorService`<br>`SagaParticipantService` | Message Broker<br>Session, Player |
+| `student_id.events.v1` | `EventConsumerService` and `EventEnvelope` | Session, Player |
+| `student_id.sagas.v1` | `SagaCoordinatorService`<br>`SagaParticipantService` | Message Broker<br>Session, Player, Applicant, Credential, University Record |
+| `student_id.transactions.v1` | `TransactionCoordinatorService`<br>`TransactionParticipantService` | Message Broker<br>Session, Player, Applicant, Credential, University Record |
 | `student_id.player.v1` | `PlayerService` | Player |
 | `student_id.session.v1` | `SessionService` | Session |
-| `student_id.cases.v1` | `CaseOwnerService` | Applicant, Credential, University Record |
 | `student_id.applicant.v1` | `ApplicantService` | Applicant |
 | `student_id.credential.v1` | `CredentialService` | Credential |
 | `student_id.rules.v1` | `RulesService` | Server Rules |
@@ -129,9 +129,9 @@ A gRPC URL is an origin with scheme `http`, a concrete host, and a port, under t
 | Gateway | `ControlService` | Public listener `:8080`. Control listener `:8083` with `/healthz` only. |
 | Message Broker | `BrokerService`, `ControlService`, and forwarding of every other method | `:8080` for Gateway dispatch and `/health` |
 | Discovery | `DiscoveryService`, `ControlService` | `/healthz` |
-| Player, Session | Their service, `EventConsumerService`, `ControlService` | Public routes, `/health`, `/ready` |
-| Applicant, Credential | Their service, `CaseOwnerService`, `EventConsumerService`, `ControlService` | Public routes, `/health`, `/ready` |
-| University Record | `UniversityRecordService`, `CaseOwnerService`, `EventConsumerService`, `ControlService` | Public routes, `/healthz` |
+| Player, Session | Their service, `EventConsumerService`, `SagaParticipantService`, `TransactionParticipantService`, `ControlService` | Public routes, `/health`, `/ready` |
+| Applicant, Credential | Their service, `SagaParticipantService`, `TransactionParticipantService`, `ControlService` | Public routes, `/health`, `/ready` |
+| University Record | `UniversityRecordService`, `SagaParticipantService`, `TransactionParticipantService`, `ControlService` | Public routes, `/healthz` |
 | Server Rules | `RulesService`, `ControlService` | Public routes, `/healthz` |
 | Moderation, Discord DMs | `ControlService` | Public routes, `/healthz`, the DMs WebSocket |
 
@@ -287,8 +287,6 @@ Every forwarded RPC passes through the Broker. A dash means the RPC forbids `ide
 | `SessionService/GetSessionContext` | `session` | `delegated`, and Gateway | `applicant`, `credential`, `rules`, `university_record`, `moderation`, `discord-dms` | - | `GET /internal/v1/sessions/{session_id}/context?player_id={player_id}` |
 | `SessionService/GetAcceptedAttempt` | `session` | `workload` | `university_record`, `applicant`, `credential` | - | `GET /internal/v1/sessions/{session_id}/accepted-attempts/{attempt_id}` |
 | `SessionService/GetCaseStatus` | `session` | `delegated` | `moderation`, `rules` | - | `GET /api/v1/sessions/{session_id}/cases/{case_id}/status` |
-| `CaseOwnerService/StartCase` | `applicant`, `credential`, `university_record` | `workload` | `session` | Equals `attempt_id` | `POST /internal/v1/<owner path>/cases` |
-| `CaseOwnerService/GetCaseState` | `applicant`, `credential`, `university_record` | `workload` | `session` | - | `GET /internal/v1/<owner path>/cases/{case_id}/status` |
 | `ApplicantService/GetApplicant` | `applicant` | `delegated` | `moderation` | - | `GET /internal/v1/applicants/{case_id}?session_id={session_id}` |
 | `CredentialService/GetCredentialResults` | `credential` | `delegated` | `moderation` | - | `GET /internal/v1/cases/{case_id}/credential-results?session_id={session_id}` |
 | `RulesService/GetCurrentRuleSet` | `rules` | `delegated` | `session` | - | `GET /internal/v1/rule-versions/current` |
@@ -301,7 +299,7 @@ Every forwarded RPC passes through the Broker. A dash means the RPC forbids `ide
 | `UniversityRecordService/GetRecordPermission` | `university_record` | `delegated` | `discord-dms`, `session` | - | `GET /internal/v1/sessions/{session_id}/record-permissions/{player_id}` |
 | `UniversityRecordService/GetCaseRecords` | `university_record` | `delegated` | `moderation` | - | `GET /internal/v1/cases/{case_id}/university-records?session_id={session_id}` |
 
-Method names omit the package prefix of the [layout table](#layout). The [routing contract](routing.md#policy-table-classes) gives each row a read or write class for rerouting. `StartCase` and `GetCaseState` have one row per owner. The owner path is `applicant`, `credential`, or `university-record`. The split snapshot read replaces the query-based mode choice. Mode now follows the method name, so the Broker never selects a policy by retrying after a failure. Moderation's `EvaluatePolicy` no longer sends the decision key, because evaluation stores nothing.
+Method names omit the package prefix of the [layout table](#layout). The [routing contract](routing.md#policy-table-classes) gives each row a read or write class for rerouting. The split snapshot read replaces the query-based mode choice. Mode now follows the method name, so the Broker never selects a policy by retrying after a failure. Moderation's `EvaluatePolicy` no longer sends the decision key, because evaluation stores nothing.
 
 These RPCs do not go through the forwarding table:
 
@@ -312,6 +310,8 @@ These RPCs do not go through the forwarding table:
 | `EventConsumerService/DeliverEvent` | The Broker, hop credential and workload assertion | The selected subscriber replica |
 | `SagaCoordinatorService/StartSaga` | A flow's initiator, service credential | The Broker. See [distributed transactions](transactions.md). |
 | `SagaParticipantService/*` | The Broker, hop credential and workload assertion | The selected step service replica |
+| `TransactionCoordinatorService/RunTransaction` | A flow's initiator, service credential | The Broker. See [distributed transactions](transactions.md). |
+| `TransactionParticipantService/*` | The Broker, hop credential and workload assertion | The selected participant replica |
 | `BrokerService/ListSagas` | `gateway` or `operator`, control credential | The Broker |
 | `DiscoveryService/*` | Registrants, registry readers, `operator`, control credential | Discovery |
 | `ControlService/GetStatus` | `discovery` or `operator`, control credential | Each instance directly |
@@ -430,6 +430,8 @@ Releases may publish in any order, because nothing runs them until the CPR integ
 
 ## Repository changes
 
+This table records the gRPC rollout. The [case transaction](transactions.md#case-operations) later replaced `CaseOwnerService` and the `CaseInitialized` relay with saga and two-phase participant services.
+
 | Repository | Step 2 to 4 | Step 5 |
 | --- | --- | --- |
 | Message Broker | gRPC server, pass-through codec, policy table with all 22 rows, resource-based policy, gRPC dispatch and delivery, `BrokerService`, `ControlService`, gRPC Discovery client, `INSTANCE_GRPC_URL` | Delete REST service ingress, publish, delivery, policy reads, status, logs, and topics. Keep Gateway dispatch on `:8080`. |
@@ -471,4 +473,4 @@ docker run --rm --network student-id-please_default -v "$PWD/proto:/proto:ro" fu
 - From inside the network, every `/internal/v1/*` path on a domain service, on Discovery, and on the Broker's `:8080` returns `404`. On Gateway, `:8083/internal/v1/status` and `:8083/internal/v1/logs` return `404`, and `:8083/healthz` returns `200`. The public listener returns `404` for `/internal/v1/*`.
 - After both Postman collections run, `docker compose logs --no-log-prefix | grep -E '"route": ?"/internal/v1'` prints nothing. Every Broker `dispatch` record from a service caller has a `route` that starts with `/student_id.`.
 - The Postman collections pass unchanged. A `curl` to the University record route with `kind` returns `200` for an assigned Junior Moderator and `403` for the Moderator.
-- The [queues and topics](queues.md#verification) and [Broker dispatch](broker.md#verification) stack checks pass, including round-robin across replicas, breaker removal, queue limits, three `CaseInitialized` deliveries, and a Broker restart without event loss.
+- The [queues and topics](queues.md#verification) and [Broker dispatch](broker.md#verification) stack checks pass, including round-robin across replicas, breaker removal, queue limits, topic deliveries, and a Broker restart without event loss.

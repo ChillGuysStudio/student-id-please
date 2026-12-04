@@ -12,21 +12,17 @@ Session pins the published rule version and an immutable university snapshot. It
 
 ## Initialize a case
 
-The Moderator asks Session to start a case through Applicant, Credential, or University Record. Session reserves the current-case slot and one initializer request key before the call.
+The Moderator asks Session to start a case through Applicant, Credential, or University Record. Session reserves the current-case slot with an attempt ID and a case ID, and starts the case [transaction](contracts/transactions.md#case-operations), which the Message Broker coordinates as a saga or with two-phase commit.
 
-The selected initializer creates the `case_id`. It stores its own evidence and publishes one `CaseInitialized` event. That event contains the initializer's domain section, not a complete prebuilt case for every service.
+The selected service generates the case, reserves its subject at University Record, and returns the generated section. The other two services derive their own records from that section. They reuse the case ID and write no other service's storage. Session then marks the case ready. If any service fails for good, the transaction removes every record of the case and the subject binding, and Session frees the slot.
 
-The other owners derive their records from the received fields and pinned snapshot. They reuse the case ID. They do not republish the initialization event or write another service's storage.
-
-Session marks the case ready only when all three owners report readiness. A completed empty outsider bundle is valid evidence. A missing delivery is not. Duplicate matching events are no-ops, while conflicting events go to quarantine.
-
-The [case contract](contracts/cases.md) specifies deterministic generation, scenario differences, retries, and readiness.
+The [case contract](contracts/cases.md) specifies deterministic generation, scenario differences, and retries.
 
 ## Inspect evidence and decide
 
 The Moderator reads applicant claims and credentials. Junior Moderators read only their assigned university record kinds. Discord DMs checks shift roles and record permissions before granting channel access.
 
-Moderation accepts a decision only from the assigned Moderator for the current case in an active shift. It calls Session's aggregate case-status endpoint on behalf of that Moderator and waits for all three owners to be ready. It then reads complete evidence and asks Server Rules to evaluate it against the pinned policy. A pending or failed read prevents a decision.
+Moderation accepts a decision only from the assigned Moderator for the current case in an active shift. It calls Session's case-status endpoint on behalf of that Moderator and waits until the case is ready. It then reads complete evidence and asks Server Rules to evaluate it against the pinned policy. A pending or failed read prevents a decision.
 
 Server Rules uses university facts, credential validations, and existing subject bans. It does not receive a generator seed or scenario. The expected action stays hidden until the player commits a decision. Authorized reads of the committed decision expose its saved policy result, correctness, and score.
 
@@ -38,7 +34,7 @@ A correct action adds 10 points. An incorrect action adds -5 points and records 
 
 Session applies `DecisionScored` once, updates the aggregate score, and releases the current-case slot. A new case cannot start before that result arrives.
 
-Ending a shift returns `409` while a case or scoring event remains unfinished. Once the shift is complete, Session sets it to `ending` and starts the end-shift [saga](contracts/transactions.md), which the Message Broker coordinates. Player awards the XP, and Session then sets the shift to `ended`. The end returns `200`, or `202` while the saga still runs. If Player rejects the award, compensation reopens the shift. The end operation enters `ending`, which replaces the earlier rule that it never did.
+Ending a shift returns `409` while a case or scoring event remains unfinished. Once the shift is complete, Session runs the end-shift [transaction](contracts/transactions.md), which the Message Broker coordinates. With the saga, Session sets the shift to `ending`, Player awards the XP, and Session then sets the shift to `ended`. The end returns `200`, or `202` while the saga still runs, and if Player rejects the award, compensation reopens the shift. With two-phase commit, Session and Player commit together, and the end returns `200`, or an error with the shift still `active`.
 
 Player applies `max(0, score)` XP to each participant once per shift. Administrator disciplinary deductions are separate events. A progression ledger makes event order irrelevant and prevents decision penalties from being deducted twice.
 

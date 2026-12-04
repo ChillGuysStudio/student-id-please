@@ -105,7 +105,7 @@ One subject can appear in multiple cases. Append an immutable binding keyed by t
 | `I6` | A subject keeps the same reserved student ID and university email across cases; University does not reallocate them. |
 | `I7` | Active student/TA courses exist in the pinned program, year, and semester; staff, alumni, inactive students, and outsiders have no current courses. |
 | `I8` | Course and group lists are non-null sorted sets; services reject duplicates. |
-| `I9` | Exactly one source branch appears in `CaseInitialized`, matching the authenticated producer. |
+| `I9` | Exactly one source branch appears in the `CaseInitializedPayload` step result, matching the flow's generating service. |
 | `I10` | Only the scenario table's named fields may diverge; `eligible` is evidence consistency, not guaranteed admission. |
 | `I11` | Generated case evidence and university snapshots are immutable; CRUD changes affect future snapshots/cases only. |
 | `I12` | Empty outsider documents/records are completed evidence and can reach `ready`; missing delivery remains pending. |

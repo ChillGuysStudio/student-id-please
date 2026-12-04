@@ -35,16 +35,15 @@ Every physical attempt to a replica holds one of its `capacity` slots until the 
 
 ## Topics
 
-The topics are the four existing events. A topic name equals its `event_type`. The Broker accepts only the current schema version of each topic.
+The topics are the three existing events. `CaseInitialized` left the catalogue when the [case transaction](transactions.md#case-operations) replaced it. A topic name equals its `event_type`. The Broker accepts only the current schema version of each topic.
 
 | Topic | `schema_version` | Producers | Subscribers |
 | --- | --- | --- | --- |
-| `CaseInitialized` | `2` | `applicant`, `credential`, `university_record` | `applicant`, `credential`, `university_record` |
 | `DecisionScored` | `1` | `moderation` | `session` |
 | `ShiftEnded` | `1` | `session` | `player` |
 | `DisciplinaryActionApplied` | `1` | `moderation` | `player` |
 
-The producer and subscriber columns are allowlists of registry names. The Broker rejects a publish from any other producer. Discovery rejects a registration that declares a topic outside its service's subscriber allowlist. The Broker also ignores such a pair if one reaches it. Only Applicant, Credential, and University Record can therefore receive hidden `CaseInitialized` payloads. Rules, DMs, Gateway, and the Broker subscribe to nothing.
+The producer and subscriber columns are allowlists of registry names. The Broker rejects a publish from any other producer. Discovery rejects a registration that declares a topic outside its service's subscriber allowlist. The Broker also ignores such a pair if one reaches it. Applicant, Credential, University Record, Rules, DMs, Gateway, and the Broker subscribe to nothing.
 
 Discovery and the Broker each hold this table in code. A change to it changes this contract, [events.md](events.md), Discovery, and the Broker together.
 
@@ -263,7 +262,7 @@ A clean checkout has no RabbitMQ state, so steps 4 and 5 reduce to waiting for `
 | Player | Code | `POST /internal/v1/events/{topic}` for `ShiftEnded` and `DisciplinaryActionApplied`, replacing `POST /internal/v1/events`. Declare both topics. Remove the RabbitMQ worker and its readiness check. |
 | Session | Code | Relay `ShiftEnded` to the Broker from its own loop instead of the consumer loop. `POST /internal/v1/events/DecisionScored`, replacing `POST /internal/v1/events`. Declare `DecisionScored`. Remove RabbitMQ and the unused Player event client. |
 | Moderation | Code | The publisher process relays `DecisionScored` and `DisciplinaryActionApplied` to the Broker as `moderation`. Declare `[]`. Remove pika. |
-| Applicant | Code | Relay `CaseInitialized` to the Broker. `POST /internal/v1/events/CaseInitialized` into the existing inbox, with `azp` as the authenticated producer. Declare `CaseInitialized`. Remove `RabbitCaseTransport` and `BROKER_PRODUCERS`. |
+| Applicant | Code | Since the [case transaction](transactions.md#case-operations), no events. At the move to the Broker: relay `CaseInitialized` to the Broker. `POST /internal/v1/events/CaseInitialized` into the existing inbox, with `azp` as the authenticated producer. Declare `CaseInitialized`. Remove `RabbitCaseTransport` and `BROKER_PRODUCERS`. |
 | Credential | Code | Same as Applicant. |
 | University Record | Code | Same as Applicant. |
 | Server Rules | Code | Declare `[]`. No events. |
@@ -277,8 +276,8 @@ Each repository tests its own side. The Broker tests queue capacity, queue timeo
 The released stack passes these checks with real services and no RabbitMQ:
 
 - A full targeted queue returns `503 QUEUE_FULL` with `Retry-After`, and targeted requests keep their replies and deadlines.
-- One `CaseInitialized` produces three deliveries, one each to Applicant, Credential, and University Record. With two replicas of each, every service applies it once.
+- One `DisciplinaryActionApplied` produces one delivery to Player. With two Player replicas, Player applies it once.
 - While Player runs a release that declares no topics, a `ShiftEnded` commits with no Player delivery. After Player's new release registers the topic, `subscriptions` shows the row, and the next `ShiftEnded` reaches Player without a Session change.
-- A registration that declares `CaseInitialized` for `player` is rejected with `403`.
+- A registration that declares `DecisionScored` for `player` is rejected with `403`.
 - A consumer replica stopped mid-delivery leaves the delivery pending, and another replica completes it. Restarting the Broker with volumes preserved loses no committed event.
 - The [dispatch contract](broker.md#verification) checks for routing, breakers, and public flows still pass.

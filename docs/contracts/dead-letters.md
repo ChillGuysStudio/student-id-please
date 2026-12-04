@@ -125,7 +125,6 @@ No service changes its event path. Each producer and consumer must already behav
 
 | Topic | Producers | Subscribers |
 | --- | --- | --- |
-| `CaseInitialized` | Applicant, Credential, University Record | Applicant, Credential, University Record |
 | `DecisionScored` | Moderation | Session |
 | `DisciplinaryActionApplied` | Moderation | Player |
 | `ShiftEnded` | Session | Player |
