@@ -117,7 +117,7 @@ python3 scripts/check_sagas.py
 python3 scripts/check_sagas.py normal
 ```
 
-The cases are `normal`, `player-outage`, `compensation`, `broker-restart`, and `repeated-step`. In two-phase mode, run `python3 scripts/check_transactions.py`. Each check stops and starts Player and the Broker, so run nothing else that does at the same time.
+The end-shift cases are `normal`, `player-outage`, `compensation`, `broker-restart`, and `repeated-step`. The case-start cases are `case-normal`, `case-outage`, and `case-compensation`. In two-phase mode, run `python3 scripts/check_transactions.py`. Its end-shift cases are `commit`, `player-stopped`, `broker-restart`, `participant-restart`, and `repeat`, and its case-start cases are `case-commit` and `case-stopped`. Each check refuses to run in the other mode. The checks stop and start Player, Credential, and the Broker, so run nothing else that does at the same time.
 
 To list sagas and two-phase transactions, grant a player administrator access, then log in as that player with `POST /api/v1/auth/login` and put its `access_token` in `ADMIN_TOKEN`. Revoke the access afterwards:
 
