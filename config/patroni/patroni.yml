@@ -19,6 +19,8 @@ bootstrap:
         # A standby that stays down must not fill the primary's disk. Patroni copies it again when it returns.
         max_slot_wal_keep_size: 512MB
         wal_log_hints: 'on'
+        # Two-phase commit prepares transactions in Session and Player. One slot for each connection.
+        max_prepared_transactions: 100
   initdb:
     - encoding: UTF8
     - locale: C.UTF-8
