@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Check that ending a shift commits or aborts in both Session and Player databases.
+"""Check that ending a shift and starting a case commit or abort in every database they change.
 
-Runs five cases on the running stack: a normal commit, Player stopped at prepare,
-a Broker restart between the phases, a Player and database restart after
-prepare, and a repeated end. Each case uses a new shift with three players and no cases. The check
-stops and starts containers, so run nothing else that does at the same time.
-It prints no credentials. Name cases as arguments to run only those:
-commit, player-stopped, broker-restart, participant-restart, repeat.
+Needs Session in TRANSACTION_MODE=2pc. Runs seven cases on the running stack.
+Ending a shift: a normal commit, Player stopped at prepare, a Broker restart
+between the phases, a Player and database restart after prepare, and a repeated
+end. Starting a case: a normal commit, and Credential stopped at prepare, which
+aborts and leaves the case in no database. Each case uses a new shift with
+three players. The check stops and starts containers, so run nothing else that
+does at the same time. It prints no credentials. Name cases as arguments to run
+only those: commit, player-stopped, broker-restart, participant-restart, repeat,
+case-commit, case-stopped.
 """
 import importlib.util
 from pathlib import Path
@@ -21,6 +24,10 @@ spec = importlib.util.spec_from_file_location("seed", ROOT / "scripts/seed_unive
 seed = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(seed)
 BASE = seed.gateway_url()
+# The saga check holds the shared case helpers: case starts, case reads, and the case services' MongoDB.
+spec = importlib.util.spec_from_file_location("sagas", ROOT / "scripts/check_sagas.py")
+sagas = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sagas)
 DATABASES = {"session-db": "session_db", "player-db": "player_db"}
 
 
@@ -263,10 +270,66 @@ def repeated():
     return "the same key returned the same 200, a new key returned 200, still 3 ledger rows and 1 transaction"
 
 
+def case_transaction(case_id):
+    """The case flow's transaction ID, state, and votes as `service:operation=vote`, newest transaction last."""
+    rows = sql("broker-db", "SELECT t.transaction_id, t.state, p.service, p.operation, coalesce(p.vote, 'pending') "
+               "FROM transactions t JOIN transaction_participants p USING (transaction_id) WHERE t.transaction_id IN "
+               "(SELECT transaction_id FROM transaction_participants WHERE payload->>'case_id' = '"
+               f"{case_id}') ORDER BY t.created_at, p.position")
+    if not rows:
+        return None, None, []
+    return rows[-1][0], rows[-1][1], [f"{service}:{op}={vote}" for tid, _, service, op, vote in rows if tid == rows[-1][0]]
+
+
+def prepared():
+    """Prepared transactions left in session-db."""
+    return int(sql("session-db", "SELECT count(*) FROM pg_prepared_xacts")[0][0])
+
+
+def case_commit():
+    token, sid = shift()
+    key = str(uuid.uuid4())
+    status, body = sagas.start_case(token, sid, key)
+    assert status == 202 and body["state"] == "ready", f"start: HTTP {status} {body.get('state', body.get('code'))}"
+    case_id = body["case_id"]
+    transaction_id, final, votes = until("commit", lambda: (lambda t: t if t[1] == "committed" else None)(
+        case_transaction(case_id)))
+    expected = ["applicant:initialize-case", "credential:project-case", "university_record:project-case", "session:open-case"]
+    assert votes == [step + "=prepared" for step in expected], votes
+    assert sagas.stored(case_id) == sagas.READY, sagas.stored(case_id)
+    assert sagas.session_case(case_id)[0] == "ready" and prepared() == 0, (sagas.session_case(case_id), prepared())
+    again = sagas.start_case(token, sid, key)
+    assert again[0] == 202 and again[1] == body, f"retry: HTTP {again[0]}"
+    return ("202 ready, committed in all four databases, nothing prepared; the retry returned the same 202. "
+            "Listing: " + sagas.listed("initialize-case-applicant", {transaction_id}))
+
+
+def case_stopped():
+    token, sid = shift()
+    compose("stop", "credential")
+    try:
+        status, body = sagas.start_case(token, sid, str(uuid.uuid4()))
+    finally:
+        compose("start", "credential")
+    assert (status, body.get("code")) == (503, "TRANSACTION_ABORTED"), f"start: HTTP {status} {body.get('code')}"
+    case_id = sql("session-db", f"SELECT case_id FROM cases WHERE session_id = '{sid}'")[0][0]
+    transaction_id, final, votes = until("abort", lambda: (lambda t: t if t[1] == "aborted" else None)(
+        case_transaction(case_id)))
+    assert votes[0] == "applicant:initialize-case=prepared", votes
+    assert sagas.session_case(case_id)[0] == "failed", sagas.session_case(case_id)
+    assert sagas.stored(case_id) == sagas.NOWHERE and prepared() == 0, (sagas.stored(case_id), prepared())
+    sagas.service_ready("credential")
+    sagas.opened(token, sid)
+    return ("503 TRANSACTION_ABORTED; Applicant's prepared case was removed, no database keeps the case, and a new "
+            "case started in the free slot. Listing: " + sagas.listed("initialize-case-applicant", {transaction_id}))
+
+
 CASES = {"commit": ("normal commit", normal), "player-stopped": ("Player stopped at prepare", player_stopped),
          "broker-restart": ("Broker restart between phases", broker_restart),
          "participant-restart": ("Player and its database restart after prepare", participant_restart),
-         "repeat": ("repeated end", repeated)}
+         "repeat": ("repeated end", repeated),
+         "case-commit": ("case start, normal commit", case_commit),
+         "case-stopped": ("case start, Credential stopped at prepare", case_stopped)}
 
 
 def main(names):
@@ -274,6 +337,8 @@ def main(names):
     unknown = set(names) - set(CASES)
     if unknown:
         sys.exit("unknown case: " + ", ".join(sorted(unknown)) + ". Cases: " + ", ".join(CASES))
+    if sagas.mode() != "2pc":
+        sys.exit(f"Session runs TRANSACTION_MODE={sagas.mode()}. Run this check with 2pc, or run check_sagas.py.")
     results = [case(*CASES[name]) for name in names or CASES]
     sys.exit(0 if all(results) else 1)
 

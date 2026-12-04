@@ -50,17 +50,34 @@ class CheckTransactions(unittest.TestCase):
         self.assertIn("ok    second: fine", output.getvalue())
 
     def test_main_fails_when_any_case_fails(self):
-        with mock.patch.object(check, "case", side_effect=[True, False, True, True, True]):
+        with mock.patch.object(check, "case", side_effect=[True, False, True, True, True, True, True]), \
+                mock.patch.object(check.sagas, "mode", return_value="2pc"):
             with self.assertRaises(SystemExit) as stopped:
                 check.main([])
         self.assertEqual(stopped.exception.code, 1)
 
     def test_main_runs_only_the_named_cases(self):
-        with mock.patch.object(check, "case", return_value=True) as case:
+        with mock.patch.object(check, "case", return_value=True) as case, \
+                mock.patch.object(check.sagas, "mode", return_value="2pc"):
             with self.assertRaises(SystemExit) as stopped:
                 check.main(["repeat", "commit"])
         self.assertEqual([call.args[0] for call in case.call_args_list], ["repeated end", "normal commit"])
         self.assertEqual(stopped.exception.code, 0)
+
+    def test_main_refuses_saga_mode(self):
+        with mock.patch.object(check.sagas, "mode", return_value="saga"), mock.patch.object(check, "case") as case:
+            with self.assertRaises(SystemExit) as stopped:
+                check.main([])
+        case.assert_not_called()
+        self.assertIn("TRANSACTION_MODE=saga", str(stopped.exception.code))
+
+    def test_case_transaction_keeps_the_newest_transaction(self):
+        rows = [["a", "aborted", "applicant", "initialize-case", "prepared"],
+                ["b", "committed", "applicant", "initialize-case", "prepared"],
+                ["b", "committed", "session", "open-case", "prepared"]]
+        with mock.patch.object(check, "sql", return_value=rows):
+            self.assertEqual(check.case_transaction("c"), ("b", "committed", [
+                "applicant:initialize-case=prepared", "session:open-case=prepared"]))
 
     def test_main_refuses_an_unknown_case(self):
         with self.assertRaises(SystemExit) as stopped:
