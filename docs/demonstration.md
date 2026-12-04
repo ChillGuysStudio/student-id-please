@@ -592,7 +592,7 @@ As a saga, Session sets the shift to `ending` in its own database (`hold-shift`)
 
 With two-phase commit, the Broker sends `Prepare` to Session (`end-shift`) and Player (`award-shift`) at once. Each participant holds its change as a PostgreSQL prepared transaction. When both vote `prepared`, the Broker records the decision and sends `Commit` to both. The end returns `200` in `ended` and never `202`. When a participant rejects, times out, or has no ready replica, the Broker sends `Abort` to both, and the end returns `409` or `503 TRANSACTION_ABORTED` with the shift still `active`. Every PostgreSQL cluster sets `max_prepared_transactions` to 100 in `config/patroni/patroni.yml` for these prepared transactions.
 
-1. In saga mode, run the saga check. It stops and starts Player and the Broker, so run nothing else that does at the same time. It takes about a minute:
+1. In saga mode, run the saga check. It stops and starts Player, Credential, and the Broker, so run nothing else that does at the same time. It takes about three minutes:
 
 	```sh
 	python3 scripts/check_sagas.py
@@ -601,19 +601,25 @@ With two-phase commit, the Broker sends `Prepare` to Session (`end-shift`) and P
 	The check prints one `ok` line for each case, with the saga from the listing:
 
 	```text
-	ok    normal run (4.9 s)
-	      200 ended, 3 award rows, retry returned the same 200. Listing: completed: hold-shift=done/1 award-shift=done/1 finish-end=done/1
-	ok    Player outage delays the saga (14.2 s)
-	      202 ending while Player was stopped, then completed with 3 award rows. Listing: completed: hold-shift=done/1 award-shift=done/3 finish-end=done/1
-	ok    permanent failure compensates (5.3 s)
-	      end 409, saga compensated, shift active again, no award rows; the retry returned 409 PROGRESSION_REJECTED. Listing: compensated: hold-shift=compensated/1+1c award-shift=compensated/1+1c finish-end=skipped/0 cause rejected:AWARD_CONFLICT
-	ok    Broker restart mid-saga (12.9 s)
-	      202 ending, the Broker restarted mid-saga, recovery completed it. Listing: completed: hold-shift=done/1 award-shift=done/2 finish-end=done/1
-	ok    repeated step (13.8 s)
-	      the award was sent 3 times and applied once: 3 award rows. Listing: completed: hold-shift=done/1 award-shift=done/3 finish-end=done/1
+	ok    normal run (7.9 s)
+	      200 ended, 3 award rows, retry returned the same 200. Listing: saga completed: hold-shift=done/1 award-shift=done/1 finish-end=done/1
+	ok    Player outage delays the saga (53.6 s)
+	      202 ending while Player was stopped, then completed with 3 award rows. Listing: saga completed: hold-shift=done/1 award-shift=done/4 finish-end=done/1
+	ok    permanent failure compensates (9.2 s)
+	      end 409, saga compensated, shift active again, no award rows; the retry returned 409 PROGRESSION_REJECTED. Listing: saga compensated: hold-shift=compensated/1+1c award-shift=compensated/1+1c finish-end=skipped/0 cause rejected:AWARD_CONFLICT
+	ok    Broker restart mid-saga (13.2 s)
+	      202 ending, the Broker restarted mid-saga, recovery completed it. Listing: saga completed: hold-shift=done/1 award-shift=done/2 finish-end=done/1
+	ok    repeated step (18.5 s)
+	      the award was sent 3 times and applied once: 3 award rows. Listing: saga completed: hold-shift=done/1 award-shift=done/3 finish-end=done/1
+	ok    case start, normal run (8.7 s)
+	      202 ready, then ready in all three case services; the retry returned the same case. Listing: saga completed: hold-case=done/1 initialize-case=done/1 project-case=done/1 project-case=done/1 open-case=done/1
+	ok    case start, Credential outage delays the saga (48.0 s)
+	      202 pending while Credential was stopped, then ready in all three case services. Listing: saga completed: hold-case=done/1 initialize-case=done/1 project-case=done/4 project-case=done/1 open-case=done/1
+	ok    case start, permanent failure compensates (13.7 s)
+	      Credential refused project-case for good, the saga compensated, no case service keeps the case, the retry returned 409 CASE_INITIALIZATION_FAILED, and a new case started in the free slot. Listing: saga compensated: hold-case=compensated/1+1c initialize-case=compensated/1+1c project-case=compensated/2+1c project-case=compensated/0+1c open-case=skipped/0 cause rejected:ATTEMPT_CLOSED
 	```
 
-	Each step reads `operation=state/attempts`, and `+1c` counts compensation attempts. Each case compares the saga state in `broker-db`, the session status in `session-db`, and the Player ledger in `player-db`. No credentials are printed. To run one case, name it: `normal`, `player-outage`, `compensation`, `broker-restart`, or `repeated-step`. The command exits with status 0 when every case is `ok`.
+	Each step reads `operation=state/attempts`, and `+1c` counts compensation attempts. Each case compares the saga state in `broker-db`, the session status in `session-db`, and the Player ledger in `player-db`. No credentials are printed. The case-start cases compare Session's case and accepted attempt in `session-db`, the saga in `broker-db`, and the case in each case service's MongoDB. To run one case, name it: `normal`, `player-outage`, `compensation`, `broker-restart`, `repeated-step`, `case-normal`, `case-outage`, or `case-compensation`. The command exits with status 0 when every case is `ok`.
 
 2. List the transactions as an administrator, with the token from [Get an administrator token](#get-an-administrator-token). Grant the access again first, because the check revoked it:
 
@@ -649,13 +655,25 @@ With two-phase commit, the Broker sends `Prepare` to Session (`end-shift`) and P
 
 	In two-phase mode, the same outage aborts instead. Request 39 returns `503 TRANSACTION_ABORTED`, the shift stays `active`, and the listing shows the transaction `aborted` with a `cause` that names `award-shift`. Start Player and send 39 again. It returns `200` in `ended`, and the listing shows a new transaction `committed`.
 
-4. In two-phase mode, run the two-phase check. It stops and starts Player, its database, and the Broker, so run nothing else that does at the same time:
+4. In two-phase mode, run the two-phase check. It stops and starts Player, its database, Credential, and the Broker, so run nothing else that does at the same time. It takes about four minutes:
 
 	```sh
 	python3 scripts/check_transactions.py
 	```
 
-	Each case ends a new shift, some while a participant or the Broker is down, and compares the Session and Player databases, so that both committed or neither did. The check prints one `ok` line for each case and exits with status 0 when every case is `ok`.
+	The end-shift cases end a new shift, some while a participant or the Broker is down, and compare the Session and Player databases, so that both committed or neither did. The case-start cases start a case and compare Session's case, the transaction in `broker-db`, the prepared transactions in `session-db`, and the case in each case service's MongoDB. The check prints one `ok` line for each case:
+
+	```text
+	ok    normal commit: 200, session ended, 3 ledger rows, Broker committed, nothing prepared (5.3 s)
+	ok    Player stopped at prepare: 503 TRANSACTION_ABORTED with the shift active and no ledger row; the retry committed both (50.6 s)
+	ok    Broker restart between phases: 200 with Player prepared and Broker committing; after the restart, recovery committed Player (18.3 s)
+	ok    Player and its database restart after prepare: Player and player-db-2 restarted with the transaction prepared, and it committed afterwards (47.8 s)
+	ok    repeated end: the same key returned the same 200, a new key returned 200, still 3 ledger rows and 1 transaction (10.6 s)
+	ok    case start, normal commit: 202 ready, committed in all four databases, nothing prepared; the retry returned the same 202. Listing: 2pc committed: initialize-case=done/1 project-case=done/1 project-case=done/1 open-case=done/1 (10.1 s)
+	ok    case start, Credential stopped at prepare: 503 TRANSACTION_ABORTED; Applicant's prepared case was removed, no database keeps the case, and a new case started in the free slot. Listing: 2pc aborted: initialize-case=done/1 project-case=done/4 project-case=done/1 open-case=done/1 cause unavailable (50.5 s)
+	```
+
+	To run one case, name it: `commit`, `player-stopped`, `broker-restart`, `participant-restart`, `repeat`, `case-commit`, or `case-stopped`. The command exits with status 0 when every case is `ok`.
 
 These files implement both protocols:
 
