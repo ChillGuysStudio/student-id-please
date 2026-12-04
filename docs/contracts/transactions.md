@@ -229,9 +229,7 @@ The steps reuse the [case contract](cases.md): its deterministic generation, its
 
 **`discard-case`** and a two-phase `Abort` find the case by the payload's `case_id`. `discard-case` deletes every record of the case in that service that no other transaction holds as prepared, its stored generation choices, and in University Record the subject binding of the case, and an identity that this case created and nothing else uses. A reference identity keeps its other bindings. It never fails for an absent case.
 
-**Session's `open-case`** sets the case to `ready` only while the case is `pending` under this saga or transaction ID. A case that is already `ready` answers `OK` with `applied` false, or `read_only`.
-
-**Session's `open-case`** rejects a case that this saga or transaction no longer holds with `409 SAGA_COMPENSATED` or `409 CASE_CONFLICT`.
+**Session's `open-case`** sets the case to `ready` only while the case is `pending` under this saga or transaction ID. A case that is already `ready` answers `OK` with `applied` false, or `read_only`. A case that this saga or transaction no longer holds is rejected with `409 SAGA_COMPENSATED` or `409 CASE_CONFLICT`. In two-phase mode, an `Abort` of `open-case`, also one with no earlier `Prepare`, sets a case that is `pending` under this transaction to `failed` and frees the current-case slot. A transaction that recovery presumes aborted therefore frees the slot even when the client never retries.
 
 **Session's `release-case`** sets the case to `failed` and frees the current-case slot, only while the case is `pending` under this saga ID. It stores the response `409 CASE_INITIALIZATION_FAILED` under the idempotency identity, with the cause in `details`. A case that is `ready` is never released. Session rejects it with `409 CASE_OPENED`.
 

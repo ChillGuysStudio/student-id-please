@@ -86,8 +86,8 @@ A read on a healthy replica that takes longer than its share fails as a `timeout
 
 | Class | Requests | May reroute after a qualifying failure |
 | --- | --- | --- |
-| Read | The 17 read rows below, the Broker's own policy reads, and Gateway dispatch with `GET` or `HEAD` | Yes |
-| Keyed write | The 5 write rows below | Yes, with the same `idempotency-key` |
+| Read | The 14 read rows below, the Broker's own policy reads, and Gateway dispatch with `GET` or `HEAD` | Yes |
+| Keyed write | The 2 write rows below | Yes, with the same `idempotency-key` |
 | Other write | Gateway dispatch with any other method | Only when the failed attempt was not sent |
 | Pinned | Gateway dispatch with `X-Broker-Target-Instance-Id` | Never |
 | Push delivery | `EventConsumerService/DeliverEvent` | Never within one claim. The [retry schedule](dead-letters.md#retry-policy) sends the next attempt. |
@@ -107,12 +107,6 @@ Each row of the [RPC inventory](grpc.md#rpc-inventory) has a class. Method names
 | `SessionService/GetSessionContext` | `session` | Read | - |
 | `SessionService/GetAcceptedAttempt` | `session` | Read | - |
 | `SessionService/GetCaseStatus` | `session` | Read | - |
-| `CaseOwnerService/StartCase` | `applicant` | Keyed write | `attempt_id` |
-| `CaseOwnerService/StartCase` | `credential` | Keyed write | `attempt_id` |
-| `CaseOwnerService/StartCase` | `university_record` | Keyed write | `attempt_id` |
-| `CaseOwnerService/GetCaseState` | `applicant` | Read | - |
-| `CaseOwnerService/GetCaseState` | `credential` | Read | - |
-| `CaseOwnerService/GetCaseState` | `university_record` | Read | - |
 | `ApplicantService/GetApplicant` | `applicant` | Read | - |
 | `CredentialService/GetCredentialResults` | `credential` | Read | - |
 | `RulesService/GetCurrentRuleSet` | `rules` | Read | - |
@@ -174,7 +168,7 @@ The limit of two attempts and the 250 ms reroute floor are fixed. The floor equa
 | Message Broker | Read `status.load` and `last_checked_at` from the snapshot. Add the stale-sample rule, least-load selection with the cursor as the tie-break, the capacity cap, the request classes in the policy table, rerouting with the budget split, and the logging fields. Use the same ordering for push delivery. Test a slow but healthy replica, because the 875 ms first-attempt share can count it as a timeout. |
 | Discovery | None. `Instance.status.load` and `last_checked_at` already carry the samples. Verify that a failed probe keeps the old `last_checked_at`. |
 | Every domain service and Gateway | Verify that `active_tasks` counts admitted gRPC business RPCs and event deliveries as well as HTTP tasks. Change only what fails. |
-| Applicant, Credential, University Record | Verify that `StartCase`, `CreateSnapshot`, and `ReserveIdentity` store one result per key under two concurrent attempts on different replicas. Change only what fails. |
+| Applicant, Credential, University Record | Verify that `CreateSnapshot` and `ReserveIdentity` store one result per key under two concurrent attempts on different replicas. Change only what fails. |
 | CPR | This contract and the demonstration steps. |
 
 ## Verification

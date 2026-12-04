@@ -261,7 +261,7 @@ Seed one published ruleset with `default_action = reject` and no default channel
 
 For credential rows, unmentioned check flags are false; priorities 11, 20, and 30 use `required_kinds = []`. The priority-10 role scope lets a truthful outsider reach the default `reject`. An active FAF year 2 `eligible` case is accepted; an honest IA student is rejected; a forged confirmation leads to `ban`; the name-impersonation fixture leads to `flag`; an outsider is rejected. An existing subject ban overrides all five examples. The baseline handles unresolved document structure before authenticity failures. Changing that priority requires a new ruleset rather than a validator change. A later ruleset can add a 24-month duration requirement without changing the generator.
 
-Rules does not subscribe to `CaseInitialized`, fetch generator presets, or receive `seed`, `scenario`, or private generation authenticity flags. It receives the normal `Validation.authentic` result. It may share enum definitions and comparison conventions, but must not regenerate an answer from a seed. Published versions are immutable and retained; an update creates a new draft. New condition types require a versioned schema update.
+Rules does not take part in the [case transaction](transactions.md#case-operations), read its step results, fetch generator presets, or receive `seed`, `scenario`, or private generation authenticity flags. It receives the normal `Validation.authentic` result. It may share enum definitions and comparison conventions, but must not regenerate an answer from a seed. Published versions are immutable and retained; an update creates a new draft. New condition types require a versioned schema update.
 
 ## University Record Service endpoints
 
@@ -328,7 +328,7 @@ Discipline = {disciplinary_action_id: Id, player_id: Id, reason: string,
 | `GET /api/v1/bans` | Global admin | Optional query `subject_id: Id` with pagination | `200 Page<Ban>` |
 | `POST /api/v1/disciplinary-actions` | Global admin | `{player_id: Id, reason: string, xp_penalty: Int}` | `201 Discipline`<br>The penalty cannot be negative and is separate from decision scoring. |
 
-Before a new decision, Moderation verifies Session context and calls Session's aggregate case-status endpoint with the initiating Moderator's bearer token. Session polls its three case owners and records readiness. A pending result returns `409 CASE_NOT_READY` to the player with `Retry-After: 1`; Moderation does not evaluate or save a decision. The case-owner status endpoints remain Session-only.
+Before a new decision, Moderation verifies Session context and calls Session's case-status endpoint with the initiating Moderator's bearer token. Session answers from its own case state, which the [case transaction](transactions.md#case-operations) sets to `ready` after all three case services stored their records. A pending result returns `409 CASE_NOT_READY` to the player with `Retry-After: 1`; Moderation does not evaluate or save a decision.
 
 After aggregate readiness, Moderation reads the complete Applicant, Credential, and University evidence. Every read must succeed. A pending response prevents scoring; an unavailable dependency returns `503`. Successful empty bundles describe completed evidence, not missing projections.
 
@@ -402,6 +402,6 @@ SagaStep = {position: Int, service: string, operation: string,
 | `GET /api/v1/admin/broker/dead-letters` | Global admin | Optional query `limit`, `cursor`, `topic`, `subscriber` | `200` page of dead letters, as the [dead-letter listing](dead-letters.md#dead-letter-listing) defines |
 | `GET /api/v1/admin/broker/sagas` | Global admin | Optional query `limit: Int` from 1 to 100, default 20; `cursor: string`; `flow: string`; `state` | `200 SagaPage`, newest first. `next_cursor` is `null` on the last page. |
 
-The saga listing matches the [saga listing contract](transactions.md#saga-listing). `cause` is `null` until the saga compensates. Its `code` is the participant's error code for `rejected` and `null` otherwise. `finished_at` is `null` until the saga is `completed` or `compensated`. `last_status` is `null` when no response arrived, and `last_error_kind` is empty after a success. An item never holds a payload, a participant ID, or a credential.
+The saga listing matches the [saga listing contract](transactions.md#transaction-listing). `cause` is `null` until the saga compensates. Its `code` is the participant's error code for `rejected` and `null` otherwise. `finished_at` is `null` until the saga is `completed` or `compensated`. `last_status` is `null` when no response arrived, and `last_error_kind` is empty after a success. An item never holds a payload, a participant ID, or a credential.
 
 The listing accepts only its four query parameters, each at most once. An unknown parameter, a `limit` outside 1 to 100, a malformed `cursor`, a `flow` outside the catalogue, or a `state` outside the four saga states returns `400 VALIDATION_ERROR`.

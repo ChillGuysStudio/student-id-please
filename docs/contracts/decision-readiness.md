@@ -91,7 +91,7 @@ CaseStatus = {case_id: Id, session_id: Id, state: "pending" | "ready",
               ready_services: ("applicant" | "credential" | "university_record")[]}
 ```
 
-The response never exposes hidden scenarios, seeds, presets, private authenticity flags, or case evidence. Session reports `state = ready` only when all three case owners report local `ready` and `ready_services` contains `applicant`, `credential`, and `university_record`. If any owner reports local `pending` or returns `404` for a case known to Session, Session returns `200` with `state = pending`. An unknown Session case returns `404`.
+The response never exposes hidden scenarios, seeds, presets, private authenticity flags, or case evidence. Session reports `state = ready`, with `ready_services` containing `applicant`, `credential`, and `university_record`, once the [case transaction](transactions.md#case-operations) opened the case. While the transaction runs, Session returns `200` with `state = pending`. An unknown Session case returns `404`.
 
 Callers verify that the returned `case_id` and `session_id` match their pinned values. When `state` is `pending`, `moderation` returns `409 CASE_NOT_READY` with `Retry-After: 1` and neither fetches policy evaluation nor commits a decision. When `rules` observes `state = pending`, it rejects evaluation with `409 CASE_NOT_READY` instead of evaluating partial facts.
 
