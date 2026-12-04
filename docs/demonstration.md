@@ -350,7 +350,7 @@ The Broker sends each request to the replica with the lowest load and reroutes a
 
 ## Load the warehouse
 
-The ETL service copies analytics data from the eight domain services into `warehouse-db`, as the [warehouse contract](contracts/warehouse.md) defines. It runs every `ETL_INTERVAL`, five minutes by default, and connects to each datastore as `warehouse_reader`.
+The ETL service copies analytics data from the eight domain services into `warehouse-db`, as the [warehouse contract](contracts/warehouse.md) defines. It runs every `ETL_INTERVAL`, one minute by default, and connects to each datastore as `warehouse_reader`.
 
 1. After the guided demo has played a shift, run one load:
 
@@ -459,7 +459,24 @@ Player, Session, Moderation, Discord DMs, and Server Rules each have three Postg
 	docker compose start applicant-mongodb-1
 	```
 
-To check every database, run the failover check. For each database it writes a marker, kills the primary, waits until another member accepts a second marker, starts the killed member, and reads both markers from it. It takes four to five minutes for all eight databases. Name databases to check only those: `player-db`, `session-db`, `moderation-db`, `dms-db`, `rules-db`, `applicant-mongodb`, `credential-mongodb`, and `university-mongodb`:
+8. Ask a Sentinel for the primary of the chat Redis, kill that server, and ask again. Within 10 seconds another server is the primary. Discord DMs asks the Sentinels for the primary on each new connection, so chat continues. Start the killed server. It returns as a replica of the new primary, with `master_link_status:up`:
+
+	```sh
+	docker compose exec redis-sentinel-1 redis-cli -p 26379 sentinel get-master-addr-by-name dms
+	docker compose kill redis-1
+	docker compose exec redis-sentinel-1 redis-cli -p 26379 sentinel get-master-addr-by-name dms
+	docker compose start redis-1
+	docker compose exec redis-1 redis-cli info replication
+	```
+
+9. Stop all three Redis servers. Chat negotiation returns `503 REALTIME_UNAVAILABLE`, because Discord DMs answers its ticket request with `503 STORAGE_UNAVAILABLE`, but channels and history still return `200`, and Discovery still lists both Discord DMs replicas as ready, because their readiness follows PostgreSQL only. List them with the `ListInstances` call of [Call a service over gRPC](#call-a-service-over-grpc) and `"service_name": "discord-dms"`. Then start the servers:
+
+	```sh
+	docker compose stop redis-1 redis-2 redis-3
+	docker compose start redis-1 redis-2 redis-3
+	```
+
+To check every datastore, run the failover check. For each one it writes a marker, kills the primary, waits until another member accepts a second marker, starts the killed member, and reads both markers from it. It takes about five minutes for all eight databases and the chat Redis. Name datastores to check only those: `player-db`, `session-db`, `moderation-db`, `dms-db`, `rules-db`, `applicant-mongodb`, `credential-mongodb`, `university-mongodb`, and `redis`:
 
 ```sh
 python3 scripts/check_failover.py

@@ -74,7 +74,7 @@ Prometheus and Grafana show the metrics, and Loki with Promtail collect the logs
 | Server Rules      | PostgreSQL for drafts and immutable published versions                | None                                    |
 | University Record | MongoDB for reference data, reservations, snapshots, and case records | None                                    |
 | Moderation        | PostgreSQL for decisions, bans, discipline, and outbox rows           | None                                    |
-| Discord DMs       | PostgreSQL for channels, membership, and history                      | Single-use tickets and Pub/Sub delivery |
+| Discord DMs       | PostgreSQL for channels, membership, and history                      | Single-use tickets and Pub/Sub delivery, on a primary with two replicas and Sentinel |
 
 A dedicated database server belongs to each service. Applicant and Credential connect as users that can reach only their own database. Database foreign keys never cross service boundaries.
 
