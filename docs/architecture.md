@@ -51,7 +51,7 @@ These boundaries apply:
 
 Discord DMs WebSockets stay outside the Broker. Public routes and their responses do not change.
 
-The Broker also carries the [domain events](contracts/events.md) as topics. A topic event names a topic, not its recipients, and every subscribing service receives one copy. The topics are the four existing events, `CaseInitialized`, `DecisionScored`, `ShiftEnded`, and `DisciplinaryActionApplied`. Each replica declares the topics it consumes when it registers with Discovery, and the Broker derives `subscriptions` from those registrations. Events, deliveries, and subscriptions live in the Broker's own PostgreSQL, `broker-db`. The [queues and topics contract](contracts/queues.md) defines the targeted queues, topic delivery, subscriptions, and retries. Each delivery gets a bounded number of attempts. A rejected or exhausted delivery moves to the Broker's `dead_letters` table, which administrators list through `GET /api/v1/admin/broker/dead-letters`, as the [dead-letter contract](contracts/dead-letters.md) defines.
+The Broker also carries the [domain events](contracts/events.md) as topics. A topic event names a topic, not its recipients, and every subscribing service receives one copy. The topics are the three existing events, `DecisionScored`, `ShiftEnded`, and `DisciplinaryActionApplied`. Each replica declares the topics it consumes when it registers with Discovery, and the Broker derives `subscriptions` from those registrations. Events, deliveries, and subscriptions live in the Broker's own PostgreSQL, `broker-db`. The [queues and topics contract](contracts/queues.md) defines the targeted queues, topic delivery, subscriptions, and retries. Each delivery gets a bounded number of attempts. A rejected or exhausted delivery moves to the Broker's `dead_letters` table, which administrators list through `GET /api/v1/admin/broker/dead-letters`, as the [dead-letter contract](contracts/dead-letters.md) defines.
 
 ## Gateway authorization
 
@@ -89,17 +89,16 @@ MongoDB case operations use local transactions and require a replica set. Postgr
 | Client through the DMs proxy          | Discord DMs                              | WebSocket upgrade and live chat frames after negotiation                           |
 | Session through the Broker            | Player                                   | Check players and team membership over gRPC                                        |
 | Session through the Broker            | Server Rules, University Record          | Pin policy, validate permission distribution, and create a reference snapshot over gRPC |
-| Session through the Broker            | Applicant, Credential, University Record | Select one initializer and poll all three owners for readiness over gRPC            |
-| Moderation through the Broker         | Session                                  | Check the active shift, assigned Moderator, current case, aggregate readiness, and pinned configuration over gRPC |
+| Session through the Broker            | Applicant, Credential, University Record | Start a case as a saga or two-phase [transaction](contracts/transactions.md#case-operations) that generates, projects, and opens it |
+| Moderation through the Broker         | Session                                  | Check the active shift, assigned Moderator, current case, case readiness, and pinned configuration over gRPC |
 | Moderation through the Broker         | Applicant, Credential, University Record | Read complete case evidence over gRPC                                               |
 | Moderation through the Broker         | Server Rules                             | Evaluate evidence, existing subject bans, and prior history over gRPC                |
 | Moderation through the Broker         | Player                                   | Check a disciplinary action's target over gRPC                                      |
 | Evidence services, Rules, Discord DMs through the Broker       | Session                  | Check participation, roles, and lifecycle over gRPC                                  |
 | Discord DMs through the Broker        | University Record                        | Check record-derived channel access over gRPC                                       |
 | Applicant, Credential through the Broker       | University Record                  | Read a snapshot and reserve or read an identity over gRPC                            |
-| One case initializer                  | Other case owners                        | Derive owned records from `CaseInitialized`                                        |
 | Moderation                            | Session                                  | Apply `DecisionScored` once                                                        |
-| Session through the Broker            | Player                                   | End a shift and award XP as one saga, with compensation                            |
+| Session through the Broker            | Player                                   | End a shift and award XP as one saga or two-phase transaction                     |
 | Moderation                            | Player                                   | Apply `DisciplinaryActionApplied` once                                             |
 
 [HTTP conventions](contracts/http.md), [service APIs](contracts/api.md), and [domain events](contracts/events.md) define the request and payload details. The [logging contract](contracts/logging.md) defines log records, retention, instance exports, and the administrator log download.
