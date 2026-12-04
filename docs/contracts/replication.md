@@ -71,7 +71,7 @@ Members of one set share a keyfile from a generated secret in `.local/stack`. A 
 
 ## Chat Redis
 
-Discord DMs keeps its single-use chat tickets in Redis and sends each committed message to the other replicas over Redis Pub/Sub. PostgreSQL stores every message first, so Redis holds no only copy. A ticket lives 30 seconds.
+Discord DMs keeps its single-use chat tickets in Redis and sends each committed message to the other replicas over Redis Pub/Sub. PostgreSQL stores every message first, so Redis holds no sole copy. A ticket lives 30 seconds.
 
 `redis-1` to `redis-3` are one primary and two replicas. Three Sentinels, `redis-sentinel-1` to `redis-sentinel-3`, watch the primary under the name `dms`. When the primary does not answer for 2 seconds and two Sentinels agree, they promote a replica and point the other servers at it.
 
@@ -87,6 +87,8 @@ Each server asks the Sentinels for the primary when it starts, so a returning fo
 Discord DMs lists the Sentinels in `REDIS_SENTINELS` and asks them for the primary on each new connection, so it needs no restart after a promotion. A command can fail while the Sentinels promote. Ticket requests and new sockets then return `503 STORAGE_UNAVAILABLE`, which no breaker counts, as [storage outages](resilience.md#storage-outages) define, and a message sent in that time reaches the other replicas only through REST history. A replica's readiness follows PostgreSQL only, because every replica shares the same Redis.
 
 Redis replication is asynchronous. A ticket written in the last moment before a primary is killed can be lost, and the client then requests a new one.
+
+A Sentinel enters TILT mode for 30 seconds when its clock jumps backwards or it pauses for more than 2 seconds, and in TILT it promotes no replica. On a host whose clock steps back, for example when two time services adjust it, a failover then waits until TILT ends. `redis-cli -p 26379 info sentinel` in a Sentinel container shows `sentinel_tilt:1` while TILT lasts.
 
 ## Migrations, health, and registration
 

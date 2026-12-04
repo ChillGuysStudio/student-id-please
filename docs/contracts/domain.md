@@ -69,7 +69,7 @@ Decision = {decision_id: Id, session_id: Id, case_id: Id, moderator_id: Id,
             score_delta: Int, penalty: Int, created_at: Time}
 ```
 
-`UniversityRecord.data` must match its `kind`. Services reject any other object shape. A `student_id` identifies an applicant or a person in a university record. The `case_id` remains the database key for a case. In initialization events and complete internal responses, document and record arrays sort by kind and then entity UUID. Course-code lists use lexical order. Paginated reads follow the shared pagination order. Readers compare course and group lists as sets and ignore delivery order.
+`UniversityRecord.data` must match its `kind`. Services reject any other object shape. A `student_id` identifies an applicant or a person in a university record. The `case_id` remains the database key for a case. In initialization step results and complete internal responses, document and record arrays sort by kind and then entity UUID. Course-code lists use lexical order. Paginated reads follow the shared pagination order. Readers compare course and group lists as sets and ignore delivery order.
 
 `Credential.data` must match `kind`: `student_id` uses `StudentCard`, `university_email` uses `UniversityEmail`, `enrollment_confirmation` uses `EnrollmentProof`, and `else_registration` uses `ElseRegistration`. The common holder first and last names and `student_id` identify the values printed on that document. `Enrollment` also represents staff affiliation, and staff may have no student ID. `Course.exists = false` requires `title = null` and `enrolled = false`.
 

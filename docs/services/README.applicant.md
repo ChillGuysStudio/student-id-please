@@ -14,11 +14,11 @@ The service needs MongoDB with a replica set, Session context, and the pinned un
 
 The `applicant` database belongs to this service even when MongoDB infrastructure is shared.
 
-As an initializer, Applicant publishes only its claims section. As a subscriber, it derives claims from the received evidence and snapshot.
+As the generating service, Applicant's `initialize-case` step returns only its claims section. Its `project-case` step derives claims from the other service's step result and the snapshot.
 
 Mocked peers supply the same snapshot, identity, and Session shapes as real peers. They do not supply a prebuilt complete case for every service.
 
-Integrated generation preserves identity reservations and verifies all case owners become ready.
+Integrated generation preserves identity reservations and checks that Session reports the case `ready` once all three case services stored their records.
 
 ## Configuration
 

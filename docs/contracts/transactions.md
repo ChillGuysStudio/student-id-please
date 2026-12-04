@@ -242,6 +242,8 @@ The steps reuse the [case contract](cases.md): its deterministic generation, its
 
 ## Starting a flow and the responses
 
+No deadline travels on an HTTP hop. Gateway gives its attempt at a public request `OUTBOUND_TASK_TIMEOUT_SECONDS`, 2 seconds by default, and the Broker cuts that attempt 250 ms earlier. Session therefore ends its `StartSaga` or `RunTransaction` call for a public request 1.5 seconds after the request arrived: the Broker's 250 ms, and 250 ms for Session's own work after the call. A call that ends at this bound counts as no answer in the tables below, and as no Broker failure.
+
 ### End a shift
 
 `POST /api/v1/sessions/{session_id}/end` keeps its route, its owner rule, its `Idempotency-Key` rule, and its existing checks. When the session is already ended, it returns `200` without a transaction.

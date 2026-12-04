@@ -103,7 +103,7 @@ MongoDB case operations use local transactions and require a replica set. Postgr
 
 [HTTP conventions](contracts/http.md), [service APIs](contracts/api.md), and [domain events](contracts/events.md) define the request and payload details. The [logging contract](contracts/logging.md) defines log records, retention, instance exports, and the administrator log download.
 
-All client-to-service REST uses the public gateway. All service-to-service traffic is typed gRPC through the [Message Broker](#message-broker), and the [gRPC contract](contracts/grpc.md) names each RPC. The final four rows describe topic events, which producers publish to the Broker and the Broker delivers to each subscribing service. Service-owned storage connections and WebSocket upgrades and frames do not pass through the gateway or the Broker. The DMs proxy balances chat connections.
+All client-to-service REST uses the public gateway. All service-to-service traffic is typed gRPC through the [Message Broker](#message-broker), and the [gRPC contract](contracts/grpc.md) names each RPC. The rows that apply `DecisionScored` and `DisciplinaryActionApplied` describe topic events, which producers publish to the Broker and the Broker delivers to each subscribing service. Service-owned storage connections and WebSocket upgrades and frames do not pass through the gateway or the Broker. The DMs proxy balances chat connections.
 
 ## Data and consistency
 
@@ -113,7 +113,7 @@ Each service is the sole writer of its data. An event consumer's local copy does
 
 The event flow uses an outbox and consumer deduplication. A producer commits a domain change and its outbox record in one local transaction. It retains the record until the Broker confirms publication. A consumer commits its domain update and deduplication record before acknowledging delivery. Business-ID constraints also prevent duplicate cases, decisions, or progression awards.
 
-The design does not use distributed transactions or claim exactly-once delivery. A partly initialized case stays pending. Missing evidence or an unavailable dependency never becomes a negative admission decision.
+Starting a case and ending a shift change several databases, so each runs as a [distributed transaction](contracts/transactions.md) that the Message Broker coordinates, as a saga or with two-phase commit. Other changes across services use events, and the design does not claim exactly-once delivery. A case stays pending until its transaction opens it. Missing evidence or an unavailable dependency never becomes a negative admission decision.
 
 Reusable reference data and presets can change through administrative CRUD. Shift snapshots, case evidence, and published policy versions remain immutable. Edits affect future shifts or cases, not evidence already used for scoring.
 

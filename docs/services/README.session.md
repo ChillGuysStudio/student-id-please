@@ -10,13 +10,13 @@ Source code is in the [private repository](https://github.com/Tirppy/student-id-
 
 ## Dependencies
 
-The service needs PostgreSQL, Player identity, the cache nodes, and decision/result event delivery.
+The service needs PostgreSQL, Player identity, the cache nodes, `DecisionScored` delivery, and the Message Broker, which coordinates the case-start and end-shift [transactions](../contracts/transactions.md).
 
 PostgreSQL is the source of roles, state, and scores. The cache nodes hold copies of common reads.
 
 `EXTERNAL_SERVICES_MODE=mock` replaces evidence and policy dependencies with contract fixtures. Those fixtures do not generate applicant facts or choose admission outcomes.
 
-Integrated mode uses real Rules, University Record, Applicant, and Credential URLs. Snapshot creation, permission checks, and readiness polling must reach those owners.
+Integrated mode uses real Rules, University Record, Applicant, and Credential URLs. Snapshot creation and permission checks must reach those services. Session keeps the case state itself and polls no case service.
 
 Internal player-context requests need both service authentication and the initiating player identity.
 
@@ -30,6 +30,7 @@ The shared deployment reads [`.env.example`](../../.env.example).
 - `SESSION_SERVICE_TOKEN` identifies Session to its peers.
 - `MODERATION_SERVICE_TOKEN` and `DISCORD_DMS_SERVICE_TOKEN` configure accepted internal callers.
 - `CACHE_NODES` and `CACHE_PASSWORD` configure the cache.
+- `TRANSACTION_MODE` selects the protocol of new case-start and end-shift transactions: `saga`, the default, or `2pc`. Session refuses to start with any other value.
 
 ## Contracts and checks
 
