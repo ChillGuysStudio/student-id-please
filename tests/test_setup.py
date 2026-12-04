@@ -349,6 +349,9 @@ class SetupTests(unittest.TestCase):
         self.assertNotIn("ports:", loki)
         self.assertNotIn("ports:", promtail)
         self.assertIn(":/var/lib/docker/containers:ro\n", promtail)
+        # SELinux hosts: no relabel of Docker's log directory, so Promtail runs unlabeled.
+        self.assertIn("    security_opt: [label=disable]\n", promtail)
+        self.assertEqual(compose.count("label=disable"), 1)
         self.assertNotIn("docker.sock", compose)
         self.assertIn("  loki-data:\n", compose)
         self.assertIn("retention_period: 72h", (ROOT / "config/loki/loki.yml").read_text())
